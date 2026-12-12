@@ -20,6 +20,9 @@ namespace BARNEY_NS {
     struct VulkanContext;
 
     int physicalDeviceCount();
+    /*! returns why this backend cannot be used on this machine, or an
+        empty string if no such problem is known */
+    inline std::string unusableReason() { return ""; }
 
     /*! get a unique hash for a given physical device. */
     size_t getPhysicalDeviceHash(int gpuID);
