@@ -7,6 +7,19 @@
 #include <cstring>
 #include <iostream>
 #include <stdexcept>
+#include <map>
+#ifdef _WIN32
+# ifndef NOMINMAX
+#  define NOMINMAX
+# endif
+# ifndef WIN32_LEAN_AND_MEAN
+#  define WIN32_LEAN_AND_MEAN
+# endif
+# include <windows.h>
+#else
+# include <sys/mman.h>
+# include <cerrno>
+#endif
 
 namespace BARNEY_NS {
   namespace rtc {
@@ -37,6 +50,78 @@ namespace BARNEY_NS {
       uint64_t src;
       uint32_t numWords;
     };
+
+    /*! copy() and memset() can be called with both host and device
+        pointers, and tell them apart by checking if a pointer lies
+        within one of our device allocations. That only works if no host
+        memory has the same address as any device memory, which vulkan
+        does not guarantee: nvidia's device addresses, for example, start
+        low, which is also where the heap of a non-PIE executable is
+        (such as ubuntu's python3). So, for each device allocation we
+        reserve the same range of host addresses, too. This only uses up
+        address space, no memory. Ranges stay reserved even after the
+        device memory got freed, because that is likely to get re-used.
+
+        Returns false if the host already uses (some of) this range, in
+        which case the device memory must not be used. */
+    static bool reserveHostAddresses(uint64_t begin, uint64_t end)
+    {
+      // on windows, reservations have to be multiples of 64k
+      const uint64_t granularity = 64*1024;
+      begin = begin & ~(granularity-1);
+      end   = (end + granularity-1) & ~(granularity-1);
+
+      // what we already reserved: disjoint ranges, as begin->end
+      static std::map<uint64_t,uint64_t> reserved;
+
+      while (begin < end) {
+        // skip what is already reserved ...
+        auto next = reserved.upper_bound(begin);
+        if (next != reserved.begin()) {
+          auto prev = std::prev(next);
+          if (prev->second > begin) {
+            begin = prev->second;
+            continue;
+          }
+        }
+        // ... and reserve everything up to the next reserved range
+        const uint64_t gapEnd
+          = (next == reserved.end()) ? end : std::min(end,next->first);
+        const size_t gapSize = gapEnd - begin;
+#ifdef _WIN32
+        if (!VirtualAlloc((void *)begin,gapSize,MEM_RESERVE,PAGE_NOACCESS)) {
+          // this fails for addresses that are in use, but also for those
+          // that the host can't ever use, which are fine
+          uint64_t addr = begin;
+          MEMORY_BASIC_INFORMATION info;
+          while (addr < gapEnd && VirtualQuery((void *)addr,&info,sizeof(info))) {
+            if (info.State != MEM_FREE) return false;
+            addr = (uint64_t)info.BaseAddress + info.RegionSize;
+          }
+        }
+#else
+# ifdef MAP_FIXED_NOREPLACE
+        const int fixed = MAP_FIXED_NOREPLACE;
+# else
+        const int fixed = 0;
+# endif
+        void *mem = mmap((void *)begin,gapSize,PROT_NONE,
+                         MAP_PRIVATE|MAP_ANONYMOUS|MAP_NORESERVE|fixed,-1,0);
+        if (mem == MAP_FAILED) {
+          if (errno == EEXIST) return false;
+          // any other error: not an address that the host can use
+        } else if (mem != (void *)begin) {
+          // kernel too old to know MAP_FIXED_NOREPLACE, so it picked
+          // another address because this one is in use
+          munmap(mem,gapSize);
+          return false;
+        }
+#endif
+        reserved[begin] = gapEnd;
+        begin = gapEnd;
+      }
+      return true;
+    }
 
     static VKNDriverInstance getDriverInstance()
     {
@@ -133,12 +218,29 @@ namespace BARNEY_NS {
       const size_t paddedSize = (numBytes+3) & ~size_t(3);
       Allocation alloc;
       alloc.numBytes = numBytes;
-      alloc.buffer   = vknDeviceBufferCreate(vkn,paddedSize,nullptr);
+      // buffers whose addresses the host is already using; have to keep
+      // those until we have a good one, or we'd just get them again
+      std::vector<VKNBuffer> rejected;
+      size_t fillerSize = 64*1024;
+      while (true) {
+        alloc.buffer = vknDeviceBufferCreate(vkn,paddedSize,nullptr);
+        if (!alloc.buffer) break;
+        alloc.begin  = (uint64_t)vknBufferGetPointer(alloc.buffer);
+        if (reserveHostAddresses(alloc.begin,alloc.begin+paddedSize)) break;
+        rejected.push_back(alloc.buffer);
+        alloc.buffer = 0;
+        // small buffers would only very slowly move past the range that
+        // the host uses, so also skip increasingly larger ranges
+        if (VKNBuffer filler = vknDeviceBufferCreate(vkn,fillerSize,nullptr))
+          rejected.push_back(filler);
+        fillerSize = std::min(2*fillerSize,size_t(64*1024*1024));
+      }
+      for (auto buffer : rejected)
+        vknBufferDestroy(buffer);
       if (!alloc.buffer)
         throw std::runtime_error
           ("#barney.vulkan: could not allocate "
            +std::to_string(numBytes)+" bytes of device memory");
-      alloc.begin    = (uint64_t)vknBufferGetPointer(alloc.buffer);
       allocations[alloc.begin] = alloc;
       if (initData) copy((void *)alloc.begin,initData,numBytes);
       return (void *)alloc.begin;
