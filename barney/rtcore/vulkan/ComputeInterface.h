@@ -70,10 +70,14 @@ namespace BARNEY_NS {
 }
 
 #define __rtc_global /* device code is in slang */
+/* the kernel only gets used for its parameter types, and has no
+   definition on the host; so only pass a null pointer of its type,
+   else the compiler may (and msvc does) emit a reference to it */
 #define __rtc_launch(myRTC,kernel,nb,bs,...)                            \
   {                                                                     \
     ::BARNEY_NS::rtc::Dim3Helper _nb(nb);                               \
     ::BARNEY_NS::rtc::Dim3Helper _bs(bs);                               \
-    ::BARNEY_NS::rtc::launchKernel(myRTC,#kernel,kernel,                \
+    ::BARNEY_NS::rtc::launchKernel(myRTC,#kernel,                       \
+                                   (decltype(&kernel))nullptr,          \
                                    _nb,_bs,__VA_ARGS__);                \
   }
