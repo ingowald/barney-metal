@@ -34,14 +34,6 @@
 #  endif
 #endif
 
-#if BARNEY_BACKEND_OPTIX
-// ------------------------------------------------------------------
-// defined in anari_library_barney_optix_static
-// ------------------------------------------------------------------
-extern "C"
-barney::BarneyBaseDevice *createDevice_barney_optix(ANARILibrary,const char *);
-#endif
-
 #if BARNEY_BACKEND_CUDA
 // ------------------------------------------------------------------
 // defined in anari_library_barney_cuda_static
@@ -50,28 +42,12 @@ extern "C"
 barney::BarneyBaseDevice *createDevice_barney_cuda(ANARILibrary,const char *);
 #endif
 
-#if BARNEY_BACKEND_HIP
-// ------------------------------------------------------------------
-// defined in anari_library_barney_hip_static
-// ------------------------------------------------------------------
-extern "C"
-barney::BarneyBaseDevice *createDevice_barney_hip(ANARILibrary,const char *);
-#endif
-
 #if BARNEY_BACKEND_VULKAN
 // ------------------------------------------------------------------
 // defined in anari_library_barney_vulkan_static
 // ------------------------------------------------------------------
 extern "C"
 barney::BarneyBaseDevice *createDevice_barney_vulkan(ANARILibrary,const char *);
-#endif
-
-#if BARNEY_BACKEND_CPU
-// ------------------------------------------------------------------
-// defined in anari_library_barney_cpu_static
-// ------------------------------------------------------------------
-extern "C"
-barney::BarneyBaseDevice *createDevice_barney_cpu(ANARILibrary,const char *);
 #endif
 
 namespace barney {
@@ -100,16 +76,8 @@ namespace barney {
 //     PING; PRINT(subType);
     
 //     ANARILibrary lib = this_library();
-// #if BARNEY_BACKEND_OPTIX
-//     try { return (ANARIDevice)createDevice_barney_optix(lib,subType); }
-//     catch (...) {};
-// #endif
 // #if BARNEY_BACKEND_CUDA
 //     try { return (ANARIDevice)createDevice_barney_cuda(lib,subType); }
-//     catch (...) {};
-// #endif
-// #if BARNEY_BACKEND_CPU
-//     try { return (ANARIDevice)createDevice_barney_cpu(lib,subType); }
 //     catch (...) {};
 // #endif
 //     std::cout << "Warning- couldn't create _any_ barney backend device!?"
@@ -159,22 +127,8 @@ namespace barney {
   
 } // namespace barney
 
-#if BARNEY_BACKEND_OPTIX
-namespace BARNEY_NS_OPTIX { namespace anari {
-    ::anari::LibraryImpl *createAnariLibrary(void *lib,
-                                             ANARIStatusCallback defaultStatusCB,
-                                             const void *statusCBPtr);
-  }}
-#endif
 #if BARNEY_BACKEND_CUDA
 namespace BARNEY_NS_CUDA { namespace anari {
-    ::anari::LibraryImpl *createAnariLibrary(void *lib,
-                                             ANARIStatusCallback defaultStatusCB,
-                                             const void *statusCBPtr);
-  }}
-#endif
-#if BARNEY_BACKEND_HIP
-namespace BARNEY_NS_HIP { namespace anari {
     ::anari::LibraryImpl *createAnariLibrary(void *lib,
                                              ANARIStatusCallback defaultStatusCB,
                                              const void *statusCBPtr);
@@ -187,36 +141,16 @@ namespace BARNEY_NS_VULKAN { namespace anari {
                                              const void *statusCBPtr);
   }}
 #endif
-#if BARNEY_BACKEND_CPU
-namespace BARNEY_NS_CPU { namespace anari {
-    ::anari::LibraryImpl *createAnariLibrary(void *lib,
-                                             ANARIStatusCallback defaultStatusCB,
-                                             const void *statusCBPtr);
-  }}
-#endif
-
 extern "C" BARNEY_LIBRARY_INTERFACE
 ANARI_DEFINE_LIBRARY_ENTRYPOINT(barney, handle, scb, scbPtr)
 {
 // #if 1
-# if BARNEY_BACKEND_OPTIX
-  if (auto lib = BARNEY_NS_OPTIX::anari::createAnariLibrary(handle,scb,scbPtr))
-    return (ANARILibrary)lib;
-# endif
 # if BARNEY_BACKEND_CUDA
   if (auto lib = BARNEY_NS_CUDA::anari::createAnariLibrary(handle,scb,scbPtr))
     return (ANARILibrary)lib;
 # endif
-# if BARNEY_BACKEND_HIP
-  if (auto lib = BARNEY_NS_HIP::anari::createAnariLibrary(handle,scb,scbPtr))
-    return (ANARILibrary)lib;
-# endif
 # if BARNEY_BACKEND_VULKAN
   if (auto lib = BARNEY_NS_VULKAN::anari::createAnariLibrary(handle,scb,scbPtr))
-    return (ANARILibrary)lib;
-# endif
-# if BARNEY_BACKEND_CPU
-  if (auto lib = BARNEY_NS_CPU::anari::createAnariLibrary(handle,scb,scbPtr))
     return (ANARILibrary)lib;
 # endif
   std::cout << "#barney - could not create _any_ anari backend library!?"

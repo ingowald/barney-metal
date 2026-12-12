@@ -1,5 +1,10 @@
 # NanoVDB regression tests
 
+**Note:** this repository only has the Vulkan and CUDA backends. Results for
+CPU, OptiX, HIP and HIPRT below (and in the linked evidence files) are records
+from upstream, as are references to the CPU-only numerical range test and the
+sanitizer suppression files, which were removed with the CPU backend.
+
 [Final review evidence (ticket 12)](nanovdb_review_evidence.md) records the
 majorant-allocation lifecycle fix, extreme finite affine sampling regressions,
 current verification, and human-only DCO submission requirement.
@@ -17,7 +22,7 @@ reproducible sparse build/memory/render measurements, and explicit remaining
 integrator, sanitizer and hardware limits. The sections below describe the
 accumulated tests and earlier implementation evidence.
 
-Run from a Barney source workspace with a configured CPU build:
+Run from a Barney source workspace with a configured build:
 
 ```sh
 cmake --build "$PWD/_out/_cmake" -j 4
@@ -32,8 +37,8 @@ referencing a nonexistent `LeafNode::isActive`. Other client warnings are errors
 
 ## Extension declarations and query snapshots
 
-All five backend manifests declare `KHR_SPATIAL_FIELD_NANOVDB`. Regenerate the
-checked-in CPU, CUDA, OptiX, HIP and HIPRT queries with the same SDK used to build:
+Both backend manifests declare `KHR_SPATIAL_FIELD_NANOVDB`. Regenerate the
+checked-in Vulkan and CUDA queries with the same SDK used to build:
 
 ```sh
 python3 scripts/generate_anari_queries.py /path/to/anari/share/anari/code_gen
@@ -351,10 +356,8 @@ also checks interior x interpolation rather than merely clamping overflow.
 ## Numerical and GPU checks
 
 ```sh
-bash tests/test_nanovdb_ranges.sh "$PWD/_out/_cmake"
-# Fresh GPU build, separate from the CPU build:
 cmake -S "$PWD" -B "$PWD/_out/_gpu" -G Ninja \
-  -DBARNEY_BACKEND_OPTIX=ON -DBARNEY_BACKEND_CPU=OFF \
+  -DBARNEY_BACKEND_CUDA=ON -DBARNEY_BACKEND_VULKAN=OFF \
   -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CUDA_ARCHITECTURES=75
 cmake --build "$PWD/_out/_gpu" -j 4
 bash tests/test_nanovdb_ranges_gpu.sh "$PWD/_out/_gpu"

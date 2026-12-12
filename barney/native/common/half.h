@@ -13,7 +13,7 @@
 #elif defined(__CUDACC__)
 #  include <cuda_fp16.h>
 #else
-#  include "rtcore/cpu/Float16.h"
+#  include "rtcore/common/Float16.h"
 typedef float16_t half;
 #endif
 

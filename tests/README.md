@@ -1,16 +1,21 @@
+**Known issue:** the packed-BSDF and hit-time tangent tests below are out of date
+with respect to barney's current C++ interfaces, and do not compile.
+
 # Volume lighting regression
 
-Enable `BARNEY_BUILD_VOLUME_LIGHTING_TESTS` in any backend build:
+Enable `BARNEY_BUILD_VOLUME_LIGHTING_TESTS` in a CUDA backend build:
 
 ```sh
-cmake -S . -B _out/volume-lighting -DBARNEY_BUILD_VOLUME_LIGHTING_TESTS=ON
+cmake -S . -B _out/volume-lighting -DBARNEY_BACKEND_CUDA=ON \
+  -DBARNEY_BACKEND_VULKAN=OFF -DBARNEY_BUILD_VOLUME_LIGHTING_TESTS=ON
 cmake --build _out/volume-lighting --parallel
 ctest --test-dir _out/volume-lighting -R '^volume_lighting_' --output-on-failure
 ```
 
 The option is off by default and does not change backend selection. Each enabled
 backend gets a `volume_lighting_<backend>` executable and CTest entry. The test
-uses device 0; OptiX is qualified, other backends are unverified.
+uses device 0. This needs the CUDA backend (`-DBARNEY_BACKEND_CUDA=ON`): there is
+no slang version of its kernels, so on vulkan it builds, but fails.
 
 Synthetic volume hits call production `bounce()` through rtc compute launches.
 The test checks direct and unoccluded continuation contributions against literal
@@ -32,18 +37,17 @@ required by this test.
 
 # Hit-time tangent tests
 
-Enable `BARNEY_BUILD_TANGENT_TESTS` in a CPU or GPU backend build:
+Enable `BARNEY_BUILD_TANGENT_TESTS` in a CUDA backend build:
 
 ```sh
-cmake -S . -B _out/tangent-cpu \
-  -DBARNEY_BACKEND_CPU=ON -DBARNEY_BACKEND_OPTIX=OFF \
+cmake -S . -B _out/tangent-cuda \
+  -DBARNEY_BACKEND_VULKAN=OFF -DBARNEY_BACKEND_CUDA=ON \
   -DBARNEY_BUILD_TANGENT_TESTS=ON
-cmake --build _out/tangent-cpu --parallel
-ctest --test-dir _out/tangent-cpu -R tangent --output-on-failure
+cmake --build _out/tangent-cuda --parallel
+ctest --test-dir _out/tangent-cuda -R tangent --output-on-failure
 ```
 
-For native CUDA, use a separate build directory with
-`-DBARNEY_BACKEND_CPU=OFF -DBARNEY_BACKEND_CUDA=ON`. Each enabled backend
+Each enabled backend
 registers two tests:
 
 - `tangent_generation_*`: hit-time frame behavior, authored tangent precedence
@@ -76,11 +80,12 @@ normal-map construction, complete path integration, or final image appearance.
 
 ## Run
 
-Enable `BARNEY_BUILD_BSDF_TESTS` in any backend build; the option does not
-change backend selection:
+Enable `BARNEY_BUILD_BSDF_TESTS` in a CUDA backend build. There is no slang
+version of its kernels, so on vulkan this builds, but fails:
 
 ```sh
-cmake -S . -B _out/bsdf -DBARNEY_BUILD_BSDF_TESTS=ON
+cmake -S . -B _out/bsdf -DBARNEY_BACKEND_CUDA=ON \
+  -DBARNEY_BACKEND_VULKAN=OFF -DBARNEY_BUILD_BSDF_TESTS=ON
 cmake --build _out/bsdf --parallel
 ctest --test-dir _out/bsdf -R '^bsdf_quality_' --output-on-failure
 ```

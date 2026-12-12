@@ -9,14 +9,8 @@
 #define BARNEY_VERSION_PATCH @BARNEY_VERSION_PATCH@
 
 #cmakedefine01 BARNEY_HAVE_CUDA
-#cmakedefine01 BARNEY_OIDN_CPU
-#cmakedefine01 BARNEY_OIDN_GPU
 // define which backends we _have_ (in the multi-library)
-#cmakedefine01 BARNEY_BACKEND_OPTIX
-#cmakedefine01 BARNEY_BACKEND_CPU
 #cmakedefine01 BARNEY_BACKEND_CUDA
-#cmakedefine01 BARNEY_BACKEND_HIP
-#cmakedefine01 BARNEY_BACKEND_HIPRT
 #cmakedefine01 BARNEY_BACKEND_VULKAN
 
 // if enabled, this means we're building with MPI support
@@ -33,11 +27,7 @@
 #define BARNEY_BACKEND_STRING BARNEY_TOSTRING(@BARNEY_BACKEND_NAME@)
 #define BARNEY_DEVICE_NAME  barney_@BARNEY_BACKEND_NAME@
 #define BARNEY_NS           barney_@BARNEY_BACKEND_NAME@
-#define BARNEY_NS_OPTIX     barney_optix
 #define BARNEY_NS_CUDA      barney_cuda
-#define BARNEY_NS_CPU       barney_cpu
-#define BARNEY_NS_HIP       barney_hip
-#define BARNEY_NS_HIPRT     barney_hiprt
 #define BARNEY_NS_VULKAN    barney_vulkan
 #define CREATE_DEVICE_FUNCTION_NAME createDevice_barney_@BARNEY_BACKEND_NAME@
 

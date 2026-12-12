@@ -55,7 +55,7 @@ int main()
 }
 CPP
 
-for backend in cpu cuda optix hip hiprt; do
+for backend in vulkan cuda; do
   "${CXX:-c++}" -std=c++17 -DQUERY_NAMESPACE="barney_$backend" \
     -I"$queries/$backend" "$tmp/check.cpp" \
     "$queries/$backend/generated_queries.cpp" -o "$tmp/check"

@@ -19,10 +19,9 @@ add_library(barney_rtc_vulkan STATIC
   Group.h
   Group.cpp
   Denoiser.h
-  # software half type, as used in the native layer on all backends that
-  # don't have their own
-  ../cpu/Float16.h
-  ../cpu/Float16.cpp
+  # software half type, as used in the native layer
+  ../common/Float16.h
+  ../common/Float16.cpp
 )
 target_link_libraries(barney_rtc_vulkan
   PUBLIC

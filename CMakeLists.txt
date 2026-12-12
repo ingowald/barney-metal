@@ -7,20 +7,14 @@
 # ------------------------------------------------------------------
 
 # ----------- enable/disable different devices we can build
-option(BARNEY_BACKEND_CPU    "Build Embree/CPU Backend"    OFF)
-option(BARNEY_BACKEND_CUDA   "Build (native) CUDA Backend" OFF)
-option(BARNEY_BACKEND_OPTIX  "Build OptiX Backend"         OFF)
-option(BARNEY_BACKEND_HIP    "Build HIP Backend"           OFF)
-option(BARNEY_BACKEND_HIPRT  "Build HIPRT Backend"         OFF)
-# requires the slang compiler, and the vulkan sdk. This is the branch for
-# developing that backend, so it is the only one on by default
+# vulkan is the main backend; requires the slang compiler, and the vulkan sdk
 option(BARNEY_BACKEND_VULKAN "Build Vulkan/Slang Backend"  ON)
+# reference for checking the output of the vulkan backend, in particular after
+# merging upstream changes; see doc/VulkanBackend.md
+option(BARNEY_BACKEND_CUDA   "Build (native) CUDA Backend" OFF)
 option(BARNEY_MPI            "Enable MPI Support"          OFF)
-# by default the CPU backend builds embree from submodules/embree
-# (statically, in its own namespace); this uses an installed embree
-# (>= 4.4) instead
-option(BARNEY_USE_SYSTEM_EMBREE "Use system embree for the CPU backend" OFF)
-# same for the vulkan backend and submodules/vulkanite
+# by default the vulkan backend builds vulkanite from submodules/vulkanite;
+# this uses an installed vulkanite instead
 option(BARNEY_USE_SYSTEM_VULKANITE "Use system vulkanite for the vulkan backend" OFF)
 
 option(BARNEY_BUILD_BSDF_TESTS "Build numerical packed BSDF quality tests" OFF)
@@ -28,13 +22,9 @@ option(BARNEY_BUILD_TANGENT_TESTS "Build numerical tangent generation tests" OFF
 option(BARNEY_BUILD_VOLUME_LIGHTING_TESTS "Build volume lighting regression tests" OFF)
 option(BARNEY_BUILD_VULKAN_LAYOUT_TESTS "Build test that checks that C++ and slang structs match" OFF)
 
-if (NOT (BARNEY_BACKEND_CPU OR BARNEY_BACKEND_CUDA 
-         OR BARNEY_BACKEND_OPTIX OR BARNEY_BACKEND_HIP OR BARNEY_BACKEND_HIPRT
-         OR BARNEY_BACKEND_VULKAN))
-  message(FATAL_ERROR "No back-end selected, nothing will be built."
-                  "Enable CMake options BARNEY_BACKEND_CPU, BARNEY_BACKEND_CUDA, "
-                  "BARNEY_BACKEND_OPTIX, BARNEY_BACKEND_HIP, BARNEY_BACKEND_HIPRT, "
-                  "BARNEY_BACKEND_VULKAN")
+if (NOT (BARNEY_BACKEND_VULKAN OR BARNEY_BACKEND_CUDA))
+  message(FATAL_ERROR "No back-end selected, nothing will be built. "
+    "Enable CMake options BARNEY_BACKEND_VULKAN and/or BARNEY_BACKEND_CUDA")
 endif()
 
 # ------------------------------------------------------------------
@@ -88,9 +78,6 @@ set(CMAKE_CXX_STANDARD_REQUIRED  TRUE)
 set(CMAKE_CXX_VISIBILITY_PRESET  hidden)
 set(CMAKE_CUDA_VISIBILITY_PRESET hidden)
 
-# barney's own cmake modules (e.g. Findhiprt.cmake for the HIPRT backend)
-list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
-
 find_package(anari 0.15.0 COMPONENTS code_gen)
 
 find_package(Python3 COMPONENTS Interpreter)
@@ -100,36 +87,17 @@ option(BARNEY_AUTO_GENERATE_QUERIES "auto-generate the anari device queries"
 #  find_package(Python3 REQUIRED COMPONENTS Interpreter)
 #endif()
 
-# ==================================================================
-# check if there's any compile language conflicts in the
-# backends. currently we can't build both hip and cuda at the same
-# time (mostly due to this meaning we'd have to build two different
-# versions of cuBQL within the same cmake build dir).
-# ==================================================================
-if ((BARNEY_BACKEND_HIP OR BARNEY_BACKEND_HIPRT) AND (BARNEY_BACKEND_OPTIX OR BARNEY_BACKEND_CUDA))
-#  message(FATAL_ERROR "Cannot enable both HIP and CUDA back-end in the same build directory")
-endif()
-
-if (BARNEY_BACKEND_HIP OR BARNEY_BACKEND_HIPRT)
-  set(CUBQL_USE_HIP ON)
-elseif ((BARNEY_BACKEND_OPTIX OR BARNEY_BACKEND_CUDA))
-  set(CUBQL_USE_HIP OFF)
-endif()
-
 set(BARNEY_PLUGIN_DIRS "" CACHE STRING "List of barney external plugin directories")
 mark_as_advanced(BARNEY_PLUGIN_DIRS)
 
 # ==================================================================
-# configure language(s): in theory we support either cuda, hip, or
-# cxx, BUT a) hip or cuda might not acutally be installed even if the
-# user requested it (we need to check this, and disable selected
-# backends if that's the case; and b) for the cpu backend we have to
-# know whether cuda/hip are available or not (because if it is the
-# respective 'device' source files have to be tagged as CUDA, and if
-# not, as CXX.
+# configure language(s): cuda might not actually be installed even if
+# the user requested that backend, so check this, and disable the
+# backend if that's the case. The vulkan backend compiles all '.cu'
+# files as CXX.
 # ==================================================================
 
-if (BARNEY_BACKEND_CUDA OR BARNEY_BACKEND_OPTIX)
+if (BARNEY_BACKEND_CUDA)
   check_language(CUDA)
   if (CMAKE_CUDA_COMPILER)
     enable_language(CUDA)
@@ -138,26 +106,10 @@ if (BARNEY_BACKEND_CUDA OR BARNEY_BACKEND_OPTIX)
       "${BARNEY_CUDA_ARCHITECTURES_INIT}" CACHE STRING
       "Which CUDA architecture to build for")
     set(CUDA_NVCC_FLAGS "${CUDA_NVCC_FLAGS} --expt-relaxed-constexpr --extended-lambda")
-    set(BARNEY_DEVICE_LANGUAGE CUDA)
   else()
+    message(WARNING "#barney: no CUDA compiler found, disabling cuda backend")
     set(BARNEY_HAVE_CUDA OFF)
-    set(BARNEY_DEVICE_LANGUAGE CXX)
-    set(BARNEY_BACKEND_OPTIX OFF)
     set(BARNEY_BACKEND_CUDA OFF)
-  endif()
-endif()
-
-if (BARNEY_BACKEND_HIP OR BARNEY_BACKEND_HIPRT)
-  check_language(HIP)
-  if (CMAKE_HIP_COMPILER)
-    enable_language(HIP)
-    set(BARNEY_DEVICE_LANGUAGE HIP)
-    set(BARNEY_HAVE_HIP ON)
-  else()
-    set(BARNEY_HAVE_HIP OFF)
-    set(BARNEY_DEVICE_LANGUAGE CXX)
-    set(BARNEY_BACKEND_HIP OFF)
-    set(BARNEY_BACKEND_HIPRT OFF)
   endif()
 endif()
 
@@ -165,15 +117,10 @@ macro(rtc_configure_source)
   foreach(src ${ARGN})
     get_filename_component(ext "${src}" EXT)
     if ((${ext} STREQUAL ".cu") OR (${ext} STREQUAL ".dev.cu"))
-      if (backend STREQUAL "cuda" OR backend STREQUAL "optix")
+      if (backend STREQUAL "cuda")
         set_source_files_properties(${src} PROPERTIES
           LANGUAGE CUDA
           COMPILE_OPTIONS "--expt-relaxed-constexpr;--extended-lambda;-rdc=true"
-        )
-      elseif (backend STREQUAL "hip" OR backend STREQUAL "hiprt")
-        set_source_files_properties(${src} PROPERTIES
-          LANGUAGE HIP
-          COMPILE_OPTIONS "-fgpu-rdc"
         )
       else ()
         set_source_files_properties(${src} PROPERTIES
@@ -198,11 +145,7 @@ endmacro()
 # cubql
 # ------------------------------------------------------------------
 
-if (BARNEY_HAVE_CUDA)
-  # nothing to config, cuda is default
-elseif (BARNEY_HAVE_HIP)
-  set(CUBQL_USE_HIP ON)
-else()
+if (NOT BARNEY_HAVE_CUDA)
   set(CUBQL_DISABLE_CUDA ON)
 endif()
   
@@ -326,15 +269,11 @@ target_link_libraries(anari_library_barney PRIVATE
 # devices. those that lack dependencies or are disblaed by used will
 # simply exit-and-ignore.
 # ==================================================================
-build_barney(cpu)
 build_barney(cuda)
-build_barney(optix)
-build_barney(hip)
-build_barney(hiprt)
 build_barney(vulkan)
 
 # this installs the MULTI-library (ie, the 'barney' device that
-# internally switches to barney_cuda, barney_optix, etc)
+# internally switches to barney_cuda or barney_vulkan)
 set_target_properties(anari_library_barney
   PROPERTIES
   POSITION_INDEPENDENT_CODE    ON

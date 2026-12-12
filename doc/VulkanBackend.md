@@ -1,8 +1,9 @@
 # Vulkan backend, and how to keep it in sync
 
 The `vulkan` backend runs barney through [vulkanite](https://github.com/vulkanite/vulkanite),
-with all device code written in [slang](https://shader-slang.org). It is
-developed on branch `iw/vulkan`, which branched off `iw/kill-multi-rtc`.
+with all device code written in [slang](https://shader-slang.org). It was
+developed on a branch off `iw/kill-multi-rtc` in
+[ingowald/barney](https://github.com/ingowald/barney) ("upstream" below).
 
 To build it you need the slang compiler (`slangc`; developed with version
 2026.1.1), the Vulkan SDK, cmake 4.0 or newer (vulkanite requires that), and
@@ -13,19 +14,21 @@ git submodule update --init --recursive
 cmake -S . -B build && cmake --build build --parallel
 ```
 
-On this branch `BARNEY_BACKEND_VULKAN` is the only backend that is on by
-default; turn on others explicitly.
+`BARNEY_BACKEND_VULKAN` is on by default. The only other backend in this
+repository is the native CUDA one (`BARNEY_BACKEND_CUDA`, off by default), which
+is kept as the reference to compare vulkan to. Upstream's OptiX, CPU, HIP, and
+HIPRT backends were removed here.
 
-All other backends compile the same `.cu`/`.h` files. Slang cannot do that, so
+The CUDA backend, and all upstream ones, compile the same `.cu`/`.h` files. Slang cannot do that, so
 **this backend has its own copy of all device code**, in `barney/native/slang/`.
-Any change to device code on `iw/kill-multi-rtc` therefore has to be ported by
+Any upstream change to device code therefore has to be ported by
 hand. This document is the guide for doing that.
 
 ## Sync state
 
 | | |
 |---|---|
-| Upstream branch | `iw/kill-multi-rtc` |
+| Upstream branch | `iw/kill-multi-rtc` of https://github.com/ingowald/barney |
 | **Last upstream commit that is ported** | `0100cb9c` ("Merge branch 'iw/kill-multi-rtc'...") |
 
 Update the commit above whenever newer upstream changes have been ported. It is
@@ -93,17 +96,21 @@ Compare to `git submodule status submodules/vulkanite` if in doubt.
 
 ```sh
 SYNC=0100cb9c      # from the table above
-git fetch origin
-git log --oneline $SYNC..origin/iw/kill-multi-rtc
-git merge origin/iw/kill-multi-rtc
+git remote add upstream https://github.com/ingowald/barney   # once
+git fetch upstream
+git log --oneline $SYNC..upstream/iw/kill-multi-rtc
+git merge upstream/iw/kill-multi-rtc
 ```
+
+Upstream changes to the backends that were removed here show up as
+"deleted by us" conflicts; resolve those with `git rm`.
 
 Host code (`.cpp`, `commit()`, `build()`, `getDD()`, parameter handling, the
 ANARI layer, ...) is shared, so that comes in with the merge. What is left is
 the device code:
 
 ```sh
-git diff $SYNC..origin/iw/kill-multi-rtc -- barney/native barney/rtcore
+git diff $SYNC..upstream/iw/kill-multi-rtc -- barney/native barney/rtcore
 ```
 
 ### 2. Port each changed piece of device code
@@ -143,7 +150,7 @@ So always do both of these:
 ```sh
 cmake -S . -B _out/vulkan \
   -DBARNEY_BACKEND_VULKAN=ON \
-  -DBARNEY_BACKEND_OPTIX=ON -DBARNEY_BACKEND_CPU=ON \
+  -DBARNEY_BACKEND_CUDA=ON \
   -DBARNEY_BUILD_VULKAN_LAYOUT_TESTS=ON
 cmake --build _out/vulkan --parallel
 ctest --test-dir _out/vulkan -R vulkan_layouts --output-on-failure
@@ -151,7 +158,7 @@ ctest --test-dir _out/vulkan -R vulkan_layouts --output-on-failure
 
 The `.cu` based tests in `tests/` are not used for this backend, so ignore those,
 and any changes to them. Then render the same scenes with the ANARI libraries `barney_vulkan` and
-`barney_optix` (or `barney_cpu`), and compare frame channels. Cover whatever the
+`barney_cuda`, and compare frame channels. Cover whatever the
 port touched, and make sure that it really is visible in the image. What to
 expect after averaging 64 frames:
 
@@ -169,7 +176,7 @@ from hayStack's `main` branch (older ones do not have `--measure-frames`):
 
 ```sh
 LD_LIBRARY_PATH=<barney build dir>:$LD_LIBRARY_PATH \
-  ./tbench.py -g default -d barney_vulkan,barney_optix \
+  ./tbench.py -g default -d barney_vulkan,barney_cuda \
   -o <output dir> -D HAYSTACK=<hayStack build dir>/hsOffline
 ```
 
@@ -252,6 +259,8 @@ have to get unique names before either can be ported.
 
 These are where to expect merge conflicts:
 
+- `barney/rtcore/common/Float16.{h,cpp}`: moved here from `barney/rtcore/cpu/`,
+  so also the include in `barney/native/common/half.h`
 - `.gitmodules`, `CMakeLists.txt`, `barney/barneyConfig.h.in`,
   `barney/native/CMakeLists.txt`, `barney/anari/MultiDeviceLibrary.cpp`: the new
   backend, its test, and the vulkanite submodule
@@ -261,16 +270,11 @@ These are where to expect merge conflicts:
   called `computeWorldBounds`; these are now `umeshComputeWorldBounds` and
   `BSField_computeWorldBounds`
 
-Two things to think about before merging `iw/vulkan` into any other branch:
+The github workflows build vulkan on Ubuntu 26.04, and CUDA on Ubuntu and
+Windows. Nothing builds vulkan on Windows.
 
-- The default backend: this branch turns off OptiX, and turns on vulkan.
-- The github workflows do not install the slang compiler, so they turn vulkan
-  off, and explicitly turn on the backends that they are meant to build. This
-  means that nothing builds the vulkan backend automatically. The workflows only
-  run for `main`.
-
-`barney/anari/json/vulkan/` is a copy of `json/cpu/`, minus everything related
-to denoising. If upstream changes those files for the other backends, do the
+`barney/anari/json/vulkan/` is a copy of upstream's `json/cpu/`, minus everything
+related to denoising. If upstream changes those files for the other backends, do the
 same for vulkan, then build with `-DBARNEY_AUTO_GENERATE_QUERIES=ON`, and copy
 the `generated_queries.{h,cpp}` that this writes into the build directory to
 `barney/anari/pre_generated_queries/vulkan/`.

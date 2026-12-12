@@ -1,5 +1,63 @@
 ![](samples/collage-triangles.jpg)
 
+# Barney-VKN: A Vulkan Port of the NVIDIA Barney Path Tracer
+
+*IMPORTANT*: Barney (the original is available at
+https://github.com/NVIDIA/barney.git) is data parallel path tracer for
+the ANARI API, developed and maintained by NVIDIA. This repository is
+a "community" port of this project to Vulkan, so a few things are
+important to point out:
+
+- *Question: Is this a NVIDIA Project?* No, it is not. The original
+  Barney is developed and maintained by NVIDIA, but this project is
+  not. There is and will be no promise - express or implied - that
+  anybody will fix issues that get reported here.
+  
+- *How does this project relate to upstream Barney?* This is a *port*
+  of Barney; it is not a separate project (it will stive to have the
+  same functionality as Barney, where possible), but neither is it
+  just a feature branch. While upstream Barney can rely on "plain" C++
+  for device code, and use that in both CUDA, HIP, OptiX, or on the
+  CPU - but Vulkan requires `slang` for device code, so we *cannot*
+  maintain a one-to-one source compatibility of device code. The only
+  way going forward for this port is that whatever changes to upstream
+  Barney happen, we (or better, Claude) will have to re-port all these
+  changes to this repository. For that reason we will still track the
+  upstream (to more easily track what changed upstream), but otherwise
+  this is a "permanent" fork that will never get upstreamed.
+  
+- *What if I have feature requests or PRs that contribute something
+  new?* This is a community project, and thus relies on community
+  contributions, so PRs are more than welcome. However - without any
+  means up ever 'upstreaming' anything back to mainline barney (see
+  previous note) the only hope of ever maintaining a semblance of
+  feature parity between these projects is if all actual "feature"
+  additions will first get applied to upstream Barney, and then
+  downstreamed here via the "cuda to slang vis claude" mechanism
+  described above. As such, for any request, please triage as follows:
+  First, If it is a feature request, bugfix, or improvements that
+  should apply to barney itself, please file ot barney
+  upstream. Second, if it is a vulkan-specific fix that would best be
+  applied in `vulkanite` (the OWL-like library I used for the device
+  backend), please file to https://github.com/vulkanite/vulkanite.com.  Third, only if neither of these two apply - e.g., a claude
+  cuda-to-slang port of something from upstream, should it get filed i
+  this repo.
+  
+- *How stable is this supposed to be?* This project was created with
+  `vulkanite` (https://github.com/vulkanite/vulkanite.com). This
+  project itself is still prototypical, and even if it wasn't, the
+  stabilty of different vendors' vulkan drivers (in partiular for such
+  complex device code as used in this project) can vary. However, this
+  project has been test-run across a non-trivial suite of barney test
+  cases, and across both NVIDIA cards (4070, 5070, Turing-RTX8000), a
+  AMD Radeon RX 7900 GRE, and a Intel Arc 770. Note vulkanite requires
+  a Vulkan device with hardware ray tracing capabilities; so this will
+  probably require a discrete GPU to run.
+  
+Anything below is from upstream Barney's README file; please read
+anything it says under the comments we have just made.
+
+
 
 # Barney - A Multi-GPU (and optionally, Multi-Node) Implementation of the ANARI Rendering API
 
@@ -17,8 +75,9 @@ https://github.com/NVIDIA/barney
 # What is Barney?
 
 Barney is a renderer that implements that ANARI Cross Platform
-Rendering API (https://www.khronos.org/anari/) primarily for NVIDIA
-OptiX and CUDA capable GPUs.
+Rendering API (https://www.khronos.org/anari/). This version of barney
+renders through Vulkan, with a native CUDA backend as a reference to check
+the Vulkan output against.
 
 ### Multi-GPU and Multi-Node Parallel Rendering
 
@@ -107,10 +166,9 @@ or from any application that supports the ANARI API (see https://www.khronos.org
 
 ## Dependencies for building Barney
 
-Barney is primarily intended for interactive (multi-)GPU rendering,
-but can also be built in a non-GPU configuration. Similarly, one of
-barney's most important features is MPI-based data parallel rendering,
-but can absolutely also be built---and used--without MPI. As such,
+Barney is primarily intended for interactive (multi-)GPU rendering, and
+needs a GPU to run; for the Vulkan backend that has to be one with ray
+tracing support. MPI-based data parallel rendering is optional. As such,
 dependencies depend on what exactly needs to get built:
 
 One way or another, barney requires:
@@ -118,17 +176,13 @@ One way or another, barney requires:
 - `cmake`, for building
 -  a c++-20 compliant c++ compiler (gcc on linux, visual studio on windows, clang on mac)
 
-For CUDA/OptiX Acceleration, it also requires:
+- `OWL` (https://github.com/NVIDIA/owl), for its vector math headers, and
+  `cuBQL` (https://github.com/NVIDIA/cuBQL). Both get pulled in as git
+  submodules, no need to externally get and install.
 
-- `CUDA`, version 12 and up.
+For the Vulkan backend (on by default; see [doc/VulkanBackend.md](doc/VulkanBackend.md)), it also requires:
 
-- `OWL` (https://github.com/NVIDIA/owl). Note OWL gets pulled in as a git
-   submodule, no need to externally get and install.
-
-- `OptiX`, as part of OWL. See documentation in OWL (https://github.com/NVIDIA/owl) for 
-   where to get, and how to best install for OWL to easily find it)
-
-For Vulkan Acceleration (see [doc/VulkanBackend.md](doc/VulkanBackend.md)), it instead requires:
+- `cmake` 4.0 or newer
 
 - `slangc`, the slang compiler (https://shader-slang.org)
 
@@ -137,16 +191,10 @@ For Vulkan Acceleration (see [doc/VulkanBackend.md](doc/VulkanBackend.md)), it i
 - `vulkanite` (https://github.com/vulkanite/vulkanite). Gets pulled in as a git
    submodule, no need to externally get and install.
 
-For AMD GPU (ROCm/HIP) Acceleration, it instead requires:
+For the CUDA backend (off by default), it instead requires:
 
-- `ROCm` (https://rocm.docs.amd.com/), version 7 and up, which provides `hipcc`
-   and the HIP runtime. The same GPU code that builds for CUDA is compiled with
-   HIP; OptiX is NVIDIA-only and is not used in this configuration.
+- `CUDA`, version 12 and up.
 
-- optionally, `HIPRT` (https://github.com/GPUOpen-LibrariesAndSDKs/HIPRT) for
-   hardware-accelerated ray traversal. Without it, barney uses its own
-   (cuBQL-based) software traversal.
-   
 For MPI-based data-parallel rendering:
 
 - Building requires a working MPI install. *Running* barney
@@ -185,14 +233,10 @@ cmake --install .. [ --config Release ]
 By default Barney builds without MPI support; to enable this add
 `-DBARNEY_MPI=ON` to the cmake config command.
 
-To build for AMD GPUs with HIP/ROCm instead of CUDA/OptiX, add `-DUSE_HIP=ON`
-and select the target architecture with `-DCMAKE_HIP_ARCHITECTURES=<arch>` (for
-example `gfx90a` for CDNA2, or `gfx1100` for RDNA3); when left unset it defaults
-to `gfx90a`. To use HIPRT hardware traversal, also add `-DBARNEY_BACKEND_HIPRT=ON
--Dhiprt_ROOT=<HIPRT-install>`. The CUDA/OptiX build is unchanged when `USE_HIP`
-is off.
-
-
+By default this builds only the Vulkan backend. To also build the CUDA backend,
+add `-DBARNEY_BACKEND_CUDA=ON`; apps can then pick one explicitly by loading
+either `barney_vulkan` or `barney_cuda`. If both are enabled then `barney`
+uses CUDA where available, and Vulkan otherwise.
 
 # Examples of Supported Geometry and Volume Types 
 
