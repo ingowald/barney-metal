@@ -95,6 +95,18 @@ int atomicAdd(int *ptr, int inc)
   return old;
 }
 
+#if BARNEY_RTC_METAL
+/*! metal does have float atomics; and the compare-exchange loop below
+    would not work, because metal's 'weak' compare-exchange may fail even
+    if found==expected */
+void atomicAdd(float *ptr, float inc)
+{
+  __target_switch {
+  case metal:
+    __intrinsic_asm "atomic_fetch_add_explicit((device atomic_float *)($0),$1,memory_order_relaxed)";
+  }
+}
+#else
 /*! device might not support float atomics, so do this with atomic
     compare-exchange */
 void atomicAdd(float *ptr, float inc)
@@ -109,6 +121,7 @@ void atomicAdd(float *ptr, float inc)
     expected = found;
   }
 }
+#endif
 
 void fatomicMin(float *ptr, float value)
 {
@@ -117,8 +130,14 @@ void fatomicMin(float *ptr, float value)
   while (value < asfloat(expected)) {
     uint found;
     InterlockedCompareExchange(*bits,expected,asuint(value),found);
+#if BARNEY_RTC_METAL
+    // metal only has a 'weak' compare-exchange, which may fail even if
+    // found==expected; so have to look at what is in there now
+    InterlockedOr(*bits,0u,expected);
+#else
     if (found == expected) return;
     expected = found;
+#endif
   }
 }
 
@@ -129,18 +148,25 @@ void fatomicMax(float *ptr, float value)
   while (value > asfloat(expected)) {
     uint found;
     InterlockedCompareExchange(*bits,expected,asuint(value),found);
+#if BARNEY_RTC_METAL
+    // metal only has a 'weak' compare-exchange, which may fail even if
+    // found==expected; so have to look at what is in there now
+    InterlockedOr(*bits,0u,expected);
+#else
     if (found == expected) return;
     expected = found;
+#endif
   }
 }
 
 /*! atomically extend given box */
 void atomicExtend(box3f *ptr, box3f box)
 {
-  fatomicMin(&ptr->lower.x,box.lower.x);
-  fatomicMin(&ptr->lower.y,box.lower.y);
-  fatomicMin(&ptr->lower.z,box.lower.z);
-  fatomicMax(&ptr->upper.x,box.upper.x);
-  fatomicMax(&ptr->upper.y,box.upper.y);
-  fatomicMax(&ptr->upper.z,box.upper.z);
+  // do not use &ptr->lower.x etc: when compiling to metal, slang turns
+  // that into the address of a temporary copy
+  float *values = (float *)ptr;
+  for (int i=0;i<3;i++) {
+    fatomicMin(values+i,  box.lower[i]);
+    fatomicMax(values+3+i,box.upper[i]);
+  }
 }
