@@ -7,19 +7,6 @@
 #include <cstring>
 #include <iostream>
 #include <stdexcept>
-#include <map>
-#ifdef _WIN32
-# ifndef NOMINMAX
-#  define NOMINMAX
-# endif
-# ifndef WIN32_LEAN_AND_MEAN
-#  define WIN32_LEAN_AND_MEAN
-# endif
-# include <windows.h>
-#else
-# include <sys/mman.h>
-# include <cerrno>
-#endif
 
 namespace BARNEY_NS {
   namespace rtc {
@@ -50,78 +37,6 @@ namespace BARNEY_NS {
       uint64_t src;
       uint32_t numWords;
     };
-
-    /*! copy() and memset() can be called with both host and device
-        pointers, and tell them apart by checking if a pointer lies
-        within one of our device allocations. That only works if no host
-        memory has the same address as any device memory, which vulkan
-        does not guarantee: nvidia's device addresses, for example, start
-        low, which is also where the heap of a non-PIE executable is
-        (such as ubuntu's python3). So, for each device allocation we
-        reserve the same range of host addresses, too. This only uses up
-        address space, no memory. Ranges stay reserved even after the
-        device memory got freed, because that is likely to get re-used.
-
-        Returns false if the host already uses (some of) this range, in
-        which case the device memory must not be used. */
-    static bool reserveHostAddresses(uint64_t begin, uint64_t end)
-    {
-      // on windows, reservations have to be multiples of 64k
-      const uint64_t granularity = 64*1024;
-      begin = begin & ~(granularity-1);
-      end   = (end + granularity-1) & ~(granularity-1);
-
-      // what we already reserved: disjoint ranges, as begin->end
-      static std::map<uint64_t,uint64_t> reserved;
-
-      while (begin < end) {
-        // skip what is already reserved ...
-        auto next = reserved.upper_bound(begin);
-        if (next != reserved.begin()) {
-          auto prev = std::prev(next);
-          if (prev->second > begin) {
-            begin = prev->second;
-            continue;
-          }
-        }
-        // ... and reserve everything up to the next reserved range
-        const uint64_t gapEnd
-          = (next == reserved.end()) ? end : std::min(end,next->first);
-        const size_t gapSize = gapEnd - begin;
-#ifdef _WIN32
-        if (!VirtualAlloc((void *)begin,gapSize,MEM_RESERVE,PAGE_NOACCESS)) {
-          // this fails for addresses that are in use, but also for those
-          // that the host can't ever use, which are fine
-          uint64_t addr = begin;
-          MEMORY_BASIC_INFORMATION info;
-          while (addr < gapEnd && VirtualQuery((void *)addr,&info,sizeof(info))) {
-            if (info.State != MEM_FREE) return false;
-            addr = (uint64_t)info.BaseAddress + info.RegionSize;
-          }
-        }
-#else
-# ifdef MAP_FIXED_NOREPLACE
-        const int fixed = MAP_FIXED_NOREPLACE;
-# else
-        const int fixed = 0;
-# endif
-        void *mem = mmap((void *)begin,gapSize,PROT_NONE,
-                         MAP_PRIVATE|MAP_ANONYMOUS|MAP_NORESERVE|fixed,-1,0);
-        if (mem == MAP_FAILED) {
-          if (errno == EEXIST) return false;
-          // any other error: not an address that the host can use
-        } else if (mem != (void *)begin) {
-          // kernel too old to know MAP_FIXED_NOREPLACE, so it picked
-          // another address because this one is in use
-          munmap(mem,gapSize);
-          return false;
-        }
-#endif
-        reserved[begin] = gapEnd;
-        begin = gapEnd;
-      }
-      return true;
-    }
 
     static VKNDriverInstance getDriverInstance()
     {
@@ -218,31 +133,14 @@ namespace BARNEY_NS {
       const size_t paddedSize = (numBytes+3) & ~size_t(3);
       Allocation alloc;
       alloc.numBytes = numBytes;
-      // buffers whose addresses the host is already using; have to keep
-      // those until we have a good one, or we'd just get them again
-      std::vector<VKNBuffer> rejected;
-      size_t fillerSize = 64*1024;
-      while (true) {
-        alloc.buffer = vknDeviceBufferCreate(vkn,paddedSize,nullptr);
-        if (!alloc.buffer) break;
-        alloc.begin  = (uint64_t)vknBufferGetPointer(alloc.buffer);
-        if (reserveHostAddresses(alloc.begin,alloc.begin+paddedSize)) break;
-        rejected.push_back(alloc.buffer);
-        alloc.buffer = 0;
-        // small buffers would only very slowly move past the range that
-        // the host uses, so also skip increasingly larger ranges
-        if (VKNBuffer filler = vknDeviceBufferCreate(vkn,fillerSize,nullptr))
-          rejected.push_back(filler);
-        fillerSize = std::min(2*fillerSize,size_t(64*1024*1024));
-      }
-      for (auto buffer : rejected)
-        vknBufferDestroy(buffer);
+      alloc.buffer   = vknDeviceBufferCreate(vkn,paddedSize,nullptr);
       if (!alloc.buffer)
         throw std::runtime_error
           ("#barney.vulkan: could not allocate "
            +std::to_string(numBytes)+" bytes of device memory");
+      alloc.begin = (uint64_t)vknBufferGetPointer(alloc.buffer);
       allocations[alloc.begin] = alloc;
-      if (initData) copy((void *)alloc.begin,initData,numBytes);
+      if (initData) upload((void *)alloc.begin,initData,numBytes);
       return (void *)alloc.begin;
     }
 
@@ -258,43 +156,65 @@ namespace BARNEY_NS {
       allocations.erase(it);
     }
 
-    const VulkanContext::Allocation *
-    VulkanContext::findAllocation(const void *ptr) const
+    const VulkanContext::Allocation &
+    VulkanContext::findAllocation(const void *ptr, size_t numBytes) const
     {
       const uint64_t addr = (uint64_t)ptr;
       auto it = allocations.upper_bound(addr);
-      if (it == allocations.begin()) return nullptr;
+      if (it == allocations.begin())
+        throw std::runtime_error
+          ("#barney.vulkan: not a valid device address");
       --it;
       const Allocation &alloc = it->second;
-      return (addr < alloc.begin + alloc.numBytes) ? &alloc : nullptr;
-    }
-
-    static size_t checkedOffset(const VulkanContext::Allocation *alloc,
-                                const void *ptr, size_t numBytes)
-    {
-      const size_t ofs = (uint64_t)ptr - alloc->begin;
-      if (numBytes > alloc->numBytes - ofs)
+      const uint64_t ofs = addr - alloc.begin;
+      if (ofs >= alloc.numBytes)
+        throw std::runtime_error
+          ("#barney.vulkan: not a valid device address");
+      if (numBytes > alloc.numBytes - ofs)
         throw std::runtime_error
           ("#barney.vulkan: access beyond end of device buffer");
-      return ofs;
+      return alloc;
     }
 
-    void VulkanContext::copy(void *dst, const void *src, size_t numBytes)
+    void VulkanContext::upload(void *d_dst, const void *h_src, size_t numBytes)
     {
-      if (numBytes == 0 || dst == src) return;
+      if (numBytes == 0) return;
       Lock lock(mutex);
-      const Allocation *dstAlloc = findAllocation(dst);
-      const Allocation *srcAlloc = findAllocation(src);
-      const size_t dstOfs = dstAlloc ? checkedOffset(dstAlloc,dst,numBytes) : 0;
-      const size_t srcOfs = srcAlloc ? checkedOffset(srcAlloc,src,numBytes) : 0;
+      const Allocation &dst = findAllocation(d_dst,numBytes);
+      const size_t ofs = (uint64_t)d_dst - dst.begin;
+      memcpy((uint8_t *)vknBufferMap(dst.buffer)+ofs,h_src,numBytes);
+      vknBufferUnmap(dst.buffer);
+    }
+
+    void VulkanContext::download(void *h_dst, const void *d_src, size_t numBytes)
+    {
+      if (numBytes == 0) return;
+      Lock lock(mutex);
+      const Allocation &src = findAllocation(d_src,numBytes);
+      const size_t ofs = (uint64_t)d_src - src.begin;
+      if (numBytes >= MIN_STAGED_READ) {
+        readBack((uint8_t *)h_dst,src,ofs,numBytes);
+        return;
+      }
+      memcpy(h_dst,(const uint8_t *)vknBufferMap(src.buffer)+ofs,numBytes);
+      vknBufferUnmap(src.buffer);
+    }
+
+    void VulkanContext::copy(void *d_dst, const void *d_src, size_t numBytes)
+    {
+      if (numBytes == 0 || d_dst == d_src) return;
+      Lock lock(mutex);
+      const Allocation &dst = findAllocation(d_dst,numBytes);
+      const Allocation &src = findAllocation(d_src,numBytes);
+      const bool sameBuffer = (&dst == &src);
 
       const bool wordAligned
-        = (((uint64_t)dst | (uint64_t)src | numBytes) & 3) == 0;
-      if (dstAlloc && srcAlloc && dstAlloc != srcAlloc
+        = (((uint64_t)d_dst | (uint64_t)d_src | numBytes) & 3) == 0;
+      if (!sameBuffer
           && wordAligned && numBytes >= MIN_DEVICE_COPY
           && numBytes/4 <= 0x7fffffffu) {
         CopyWordsArgs args
-          = { (uint64_t)dst, (uint64_t)src, uint32_t(numBytes/4) };
+          = { (uint64_t)d_dst, (uint64_t)d_src, uint32_t(numBytes/4) };
         launchKernel("rtcCopyWords",
                      vec3ui(divRoundUp(args.numWords,1024u),1,1),
                      vec3ui(1024,1,1),
@@ -302,27 +222,19 @@ namespace BARNEY_NS {
         return;
       }
 
-      if (srcAlloc && !dstAlloc && numBytes >= MIN_STAGED_READ) {
-        readBack((uint8_t *)dst,srcAlloc,srcOfs,numBytes);
-        return;
-      }
-
-      uint8_t *d = (uint8_t *)dst;
-      if (dstAlloc)
-        d = (uint8_t *)vknBufferMap(dstAlloc->buffer) + dstOfs;
-      const uint8_t *s = (const uint8_t *)src;
-      if (srcAlloc)
-        // vulkanite doesn't allow for mapping the same buffer twice
-        s = (srcAlloc == dstAlloc)
-          ? d - dstOfs + srcOfs
-          : (const uint8_t *)vknBufferMap(srcAlloc->buffer) + srcOfs;
-      memmove(d,s,numBytes);
-      if (srcAlloc && srcAlloc != dstAlloc) vknBufferUnmap(srcAlloc->buffer);
-      if (dstAlloc) vknBufferUnmap(dstAlloc->buffer);
+      uint8_t *const dstBase = (uint8_t *)vknBufferMap(dst.buffer);
+      // vulkanite doesn't allow for mapping the same buffer twice
+      const uint8_t *const srcBase
+        = sameBuffer ? dstBase : (const uint8_t *)vknBufferMap(src.buffer);
+      memmove(dstBase + ((uint64_t)d_dst - dst.begin),
+              srcBase + ((uint64_t)d_src - src.begin),
+              numBytes);
+      if (!sameBuffer) vknBufferUnmap(src.buffer);
+      vknBufferUnmap(dst.buffer);
     }
 
     void VulkanContext::readBack(uint8_t *dst,
-                                 const Allocation *src,
+                                 const Allocation &src,
                                  size_t offset,
                                  size_t numBytes)
     {
@@ -344,7 +256,7 @@ namespace BARNEY_NS {
 
         CopyWordsArgs args;
         args.dst      = (uint64_t)vknBufferGetPointer(staging);
-        args.src      = src->begin + offset - skip;
+        args.src      = src.begin + offset - skip;
         args.numWords = uint32_t(stagedSize/4);
         launchKernel("rtcCopyWords",
                      vec3ui(divRoundUp(args.numWords,1024u),1,1),
@@ -359,30 +271,29 @@ namespace BARNEY_NS {
       }
     }
 
-    void VulkanContext::memset(void *dst, int value, size_t numBytes)
+    void VulkanContext::memset(void *d_dst, int value, size_t numBytes)
     {
       if (numBytes == 0) return;
       Lock lock(mutex);
-      const Allocation *alloc = findAllocation(dst);
-      if (!alloc) { ::memset(dst,value,numBytes); return; }
-      const size_t ofs = checkedOffset(alloc,dst,numBytes);
+      const Allocation &dst = findAllocation(d_dst,numBytes);
+      const size_t ofs = (uint64_t)d_dst - dst.begin;
 
-      const bool wordAligned = (((uint64_t)dst | numBytes) & 3) == 0;
+      const bool wordAligned = (((uint64_t)d_dst | numBytes) & 3) == 0;
       if (wordAligned && numBytes >= MIN_DEVICE_COPY
           && numBytes/4 <= 0x7fffffffu) {
         struct {
           void    *dst;
           uint32_t numWords;
           uint32_t value;
-        } args = { dst, uint32_t(numBytes/4), uint32_t(value & 0xff)*0x01010101u };
+        } args = { d_dst, uint32_t(numBytes/4), uint32_t(value & 0xff)*0x01010101u };
         launchKernel("rtcSetWords",
                      vec3ui(divRoundUp(args.numWords,1024u),1,1),
                      vec3ui(1024,1,1),
                      &args,sizeof(args));
         return;
       }
-      ::memset((uint8_t *)vknBufferMap(alloc->buffer)+ofs,value,numBytes);
-      vknBufferUnmap(alloc->buffer);
+      ::memset((uint8_t *)vknBufferMap(dst.buffer)+ofs,value,numBytes);
+      vknBufferUnmap(dst.buffer);
     }
 
     void VulkanContext::uploadArgs(void *&buffer, size_t &capacity,
@@ -393,7 +304,7 @@ namespace BARNEY_NS {
         capacity = std::max(numBytes,size_t(1024));
         buffer   = alloc(capacity);
       }
-      if (numBytes) copy(buffer,data,numBytes);
+      if (numBytes) upload(buffer,data,numBytes);
     }
 
     // ==================================================================

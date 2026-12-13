@@ -310,8 +310,8 @@ namespace BARNEY_NS {
 
         switch(requestedFormat) {
         case BN_FLOAT4: {
-          device->rtc->copy(appMemory, colorSrc,
-                            outDims.x*outDims.y*sizeof(vec4f));
+          device->rtc->download(appMemory, colorSrc,
+                                outDims.x*outDims.y*sizeof(vec4f));
         } break;
         case BN_UFIXED8_RGBA:
         case BN_UFIXED8_RGBA_SRGB: {
@@ -327,8 +327,8 @@ namespace BARNEY_NS {
                        /* args */
                        (uint32_t*)linearColorChannel, colorSrc, outDims, srgb
                       );
-          device->rtc->copy(appMemory,linearColorChannel,
-                            outDims.x*outDims.y*sizeof(uint32_t));
+          device->rtc->download(appMemory,linearColorChannel,
+                                outDims.x*outDims.y*sizeof(uint32_t));
         } break;
         default:
           throw std::runtime_error
@@ -340,8 +340,8 @@ namespace BARNEY_NS {
           = (requestedFormat == BN_FLOAT4)
           ? sizeof(vec4f)
           : sizeof(uint32_t);
-        device->rtc->copy(appMemory,linearColorChannel,
-                          numPixels.x*numPixels.y*sizeOfPixel);
+        device->rtc->download(appMemory,linearColorChannel,
+                              numPixels.x*numPixels.y*sizeOfPixel);
       }
       device->rtc->sync();
     }
@@ -431,22 +431,22 @@ namespace BARNEY_NS {
           writeAuxChannel(linearAuxChannel,channel);
         }
         // NOTE: depth + id buffers happen to be the same bytes-per-pixel
-        device->rtc->copy(appMemory,linearAuxChannel,
-                          numPixels.x*numPixels.y*sizeof(uint32_t));
+        device->rtc->download(appMemory,linearAuxChannel,
+                              numPixels.x*numPixels.y*sizeof(uint32_t));
         return;
       }
 
       if (channel == BN_FB_NORMAL && linearNormalChannel) {
         // normals were already linearized (and upscaled if needed) during finalizeFrame()
-        device->rtc->copy(appMemory,linearNormalChannel,
-                          numPixels.x*numPixels.y*sizeof(vec3f));
+        device->rtc->download(appMemory,linearNormalChannel,
+                              numPixels.x*numPixels.y*sizeof(vec3f));
         return;
       }
 
       if (channel == BN_FB_MOTION && linearMotionChannel) {
         writeMotionChannel(linearMotionChannel);
-        device->rtc->copy(appMemory,linearMotionChannel,
-                          numPixels.x*numPixels.y*sizeof(vec2f));
+        device->rtc->download(appMemory,linearMotionChannel,
+                              numPixels.x*numPixels.y*sizeof(vec2f));
         return;
       }
 

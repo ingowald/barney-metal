@@ -71,7 +71,7 @@ namespace BARNEY_NS {
     {
       SetActiveGPU forDuration(device);
       auto rtc = device->rtc;
-      rtc->copyAsync(h_numActive,_d_nextWritePos,sizeof(int));
+      rtc->downloadAsync(h_numActive,_d_nextWritePos,sizeof(int));
       rtc->sync();
       numActive = *h_numActive;
       if (FromEnv::logQueues)

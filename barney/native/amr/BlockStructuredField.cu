@@ -306,7 +306,7 @@ namespace BARNEY_NS {
       SetActiveGPU forDuration(device);
       auto rtc = device->rtc;
       box3f *d_worldBounds = (box3f *)rtc->allocMem(sizeof(box3f));
-      rtc->copy(d_worldBounds,&worldBounds,sizeof(worldBounds));
+      rtc->upload(d_worldBounds,&worldBounds,sizeof(worldBounds));
       __rtc_launch(// dev and kernel
                    rtc,BSField_computeWorldBounds,
                    // launch config
@@ -314,7 +314,7 @@ namespace BARNEY_NS {
                    // kernel args
                    d_worldBounds,getDD());
       rtc->sync();
-      rtc->copy(&worldBounds,d_worldBounds,sizeof(worldBounds));
+      rtc->download(&worldBounds,d_worldBounds,sizeof(worldBounds));
       rtc->sync();
     
     }

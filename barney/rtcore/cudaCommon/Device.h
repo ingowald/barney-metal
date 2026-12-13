@@ -24,6 +24,16 @@ namespace BARNEY_NS {
       void copyAsync(void *dst, const void *src, size_t numBytes);
       void copy(void *dst, const void *src, size_t numBytes)
       { copyAsync(dst,src,numBytes); sync(); }
+      /*! host to device, and device to host. cuda can tell host from
+        device addresses so doesn't need these, but other backends do */
+      void uploadAsync(void *d_dst, const void *h_src, size_t numBytes)
+      { copyAsync(d_dst,h_src,numBytes); }
+      void upload(void *d_dst, const void *h_src, size_t numBytes)
+      { copy(d_dst,h_src,numBytes); }
+      void downloadAsync(void *h_dst, const void *d_src, size_t numBytes)
+      { copyAsync(h_dst,d_src,numBytes); }
+      void download(void *h_dst, const void *d_src, size_t numBytes)
+      { copy(h_dst,d_src,numBytes); }
       void *allocHost(size_t numBytes);
       void freeHost(void *mem);
       void memsetAsync(void *mem,int value, size_t size);

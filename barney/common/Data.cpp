@@ -233,7 +233,7 @@ namespace BARNEY_NS {
   {
     void *d_ptr = getPLD(device)->rtcBuffer->getDD();
     auto rtc = device->rtc;
-    rtc->copyAsync(hostPtr,d_ptr,numBytes);
+    rtc->downloadAsync(hostPtr,d_ptr,numBytes);
     rtc->sync();
   }
   
