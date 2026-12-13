@@ -116,7 +116,9 @@ actual errors it does not.
   the same commit (64 samples; all 21). Mind that a test being "ok" in `tbench.py`
   only means that it did not crash.
   - In noisy scenes OptiX is up to 6% brighter than Metal (`sponza`), but Metal
-    has the same mean as the CPU at the same samples per pixel.
+    has the same mean as the CPU at the same samples per pixel. With 1024
+    samples most of that is gone (`sponza`: 1%). `vmd-orga` keeps a difference
+    of 0.5% between OptiX and both Metal and CPU; cause not known.
   - The `dlaf-1m` and `frame010` gold images are about 3% darker than what
     *any* backend renders today, so are likely from an older version.
   - `tamr-silcc` (AMR) does not work on the CPU backend, see
