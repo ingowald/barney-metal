@@ -13,9 +13,12 @@ Goal: run barney on Apple GPUs through Metal, with device code in
 
 Ported from upstream since then: nothing yet; the base is current.
 
-barney-vkn is itself a git descendant of `iw/kill-multi-rtc`: it contains
-everything up to `0100cb9c`, and has ported `bnUnusableReason()` (`f050ad2c`)
-by hand. It does not have `dbce3b89` (device extension lists in C++).
+barney-vkn `987e7a6` is **merged** into this repository (it is a git descendant
+of `iw/kill-multi-rtc`, so git knows the common history). That merge only took
+what is new in barney-vkn: the slang device code, `rtcore/vulkan`, and a few
+fixes. All of upstream's other backends, and upstream's `barney/anari`, were
+kept as they are in `f050ad2c`. To follow barney-vkn, look at
+`git log 987e7a6..` there, and merge or port in the same way.
 
 Update this table in the same commit as any port. To see what is new:
 
@@ -33,52 +36,101 @@ git diff f050ad2c..FETCH_HEAD -- barney/native barney/rtcore
 
 ## Building on a mac
 
-Dependencies are installed into `~/opt`. The ANARI SDK is at commit
-`e0e371d1198dc5e00b704a6556cf9ade34c72bf6`, same as for the pynari wheels.
+Needs macOS 15 or newer on Apple Silicon, Xcode with its Metal toolchain
+(`xcodebuild -downloadComponent MetalToolchain`), `slangc` in the path (or
+`-DCMAKE_SLANG_COMPILER=...`), and the ANARI SDK. The latter is at commit
+`e0e371d1198dc5e00b704a6556cf9ade34c72bf6`, same as for the pynari wheels, and
+installed into `~/opt`.
 
 ```sh
 cmake -S . -B <build> -G Ninja -DCMAKE_BUILD_TYPE=Release \
-  -DBARNEY_BACKEND_CPU=ON -DBARNEY_BACKEND_OPTIX=OFF \
+  -DBARNEY_BACKEND_METAL=ON -DBARNEY_BACKEND_CPU=ON \
   -DCMAKE_PREFIX_PATH=$HOME/opt
 ```
 
-The CPU backend builds and runs on Apple Silicon without any changes, and is
-the local reference to compare images to. In the `default` group of
-tbench-barney 20 of 21 tests run (fast mode); `tamr-silcc` fails with "not yet
-implemented", the AMR problem that barney-vkn's documentation describes.
+On a mac the metal backend is on, and OptiX off, by default. This creates
+`libanari_library_barney_metal.dylib`, so select it with
+`ANARI_LIBRARY=barney_metal`. Mind that macOS removes `DYLD_LIBRARY_PATH` when
+starting anything in `/usr/bin` (`env`, `time`, ...).
 
-## Feasibility results (2026-12-13, Apple M5, macOS 26.6, slang 2026.24, Xcode 27.2)
+With `-DBARNEY_BUILD_VULKAN_LAYOUT_TESTS=ON` this also builds `metal_layouts`,
+which checks that slang and C++ agree on all struct layouts. Run that after any
+change to a struct that is shared with device code.
 
-Verified, using barney-vkn's slang code:
+## How it works
 
-- All but one of its device code modules compile to Metal. The exception is
-  `nanovdbMCs.slang`, which uses `double`; Metal does not have that.
-- Slang translates inline `RayQuery` to Metal's `intersection_query`. The ray
-  tracing programs for *all* geometry and volume types were compiled into one
-  compute kernel that way, and Metal builds a pipeline from that.
-- All 307 struct sizes and member offsets in `layouts.inl` are the same on the
-  GPU and in C++.
+Device code: `rtcore/metal.cmake` compiles the slang files to Metal source, then
+to `.metallib`s that get embedded into the library. The slang code is the same
+as for Vulkan; where it has to differ there is an `#if BARNEY_RTC_METAL`.
 
-NOT verified yet:
+Host code: `rtcore/metal/MetalContext` is a thin abstraction that plays the role
+that OWL has for OptiX, and vulkanite for Vulkan. It is the only file that uses
+the Metal API. Everything else in `rtcore/metal` implements barney's `rtc::`
+interface on top of that, and is close to `rtcore/vulkan`.
 
-- No ray has been traced, and no image been rendered, with any of this.
-- Performance. Building the pipeline of the all-in-one kernel takes 9.5
-  seconds the first time.
-
-## Design notes
-
-- **No shader binding table.** Metal has none, but barney does not need one:
-  its programs have no payload, and find everything through pointers. A single
-  compute kernel traces the rays, and for each candidate hit looks up the
-  geometry's record by instance and geometry index, then switches over its type.
+- **No shader binding table.** A single compute kernel
+  (`native/slang/traceRaysMetal.slang`) traces the rays with inline ray queries.
+  For each candidate hit it looks up the geometry's record by instance and
+  geometry index, then switches over its type. To add a user geometry type, add
+  it to `native/slang/userGeomTypes.inl`, and include its slang file there.
 - HLSL's ray tracing built-ins (`PrimitiveIndex()`, `RayTCurrent()`, ...) come
-  from a state struct that this kernel fills in, so geometry programs do not
-  have to change.
-- Metal binds the acceleration structure as a resource; unlike in Vulkan it
-  can't come from an address in `OptixGlobals`. The host has to look it up from
-  the `AccelHandle` at launch.
-- Memory that is only reached through pointers has to be made resident
-  explicitly (`useResource`, or a residency set).
-- There is no SPIR-V float control mode; check which math mode (`fast` is the
-  default) keeps infinities and NaNs intact.
-- There is no denoiser.
+  from a state struct that this kernel fills in, see
+  `rtcore/metal/slang/trace.slang.h`. Mind that `IgnoreHit()` returns there.
+- Acceleration structures are passed by pointer to their resource ID, so an
+  `AccelHandle` is just an address as in all other backends.
+- All memory is in shared buffers, and in one residency set. Addresses are GPU
+  addresses. `copy()` finds out itself what is host and what is device memory;
+  for this it reserves the address range that Metal uses.
+- Launches are asynchronous, but in order.
+- Math mode is `relaxed`, not the default `fast`, because the latter assumes
+  that there are no infinities and NaNs, and barney uses both.
+
+### Pitfalls when compiling slang to Metal
+
+None of these give an error or a warning:
+
+- `InterlockedCompareExchange` becomes a *weak* compare-exchange, which may fail
+  even if the returned value is the expected one. The usual
+  `if (found == expected) return;` then loses updates.
+- `&ptr->lower.x`, the address of a vector's component, becomes the address of a
+  temporary copy. Cast the pointer to `float *` instead.
+- There is no `double`. `nanovdbMCs.slang` uses floats, and wider error bounds.
+
+## Not done yet
+
+- No denoiser.
+- Single GPU only; no MPI tests have been run.
+- The pipeline for tracing rays takes several seconds to build when the OS does
+  not have it in its cache, as it has all geometry types in it.
+- Textures are filtered in software, same as on Vulkan.
+
+## Test results (2026-12-13, Apple M5, macOS 26.6, slang 2026.24, Xcode 27.2)
+
+Images cannot be compared pixel by pixel, because each backend gets different
+noise. So we compare averages over blocks of pixels: for noise, the difference
+goes down by about 4x to 8x from 1x1 to 8x8 blocks, and again to 32x32; for
+actual errors it does not.
+
+- **tbench-barney, `default` group:** all 21 scenes render, and match. Reference
+  is the CPU backend (same samples per pixel; 20 scenes), and OptiX built from
+  the same commit (64 samples; all 21). Mind that a test being "ok" in `tbench.py`
+  only means that it did not crash.
+  - In noisy scenes OptiX is up to 6% brighter than Metal (`sponza`), but Metal
+    has the same mean as the CPU at the same samples per pixel.
+  - The `dlaf-1m` and `frame010` gold images are about 3% darker than what
+    *any* backend renders today, so are likely from an older version.
+  - `tamr-silcc` (AMR) does not work on the CPU backend, see
+    https://github.com/NVIDIA/barney/issues/109.
+- **pynari samples:** all match the CPU, except for
+  - `sampler-image3d*`: black on the CPU, which does not have normalized 3D
+    textures. Metal matches OptiX.
+  - `sample03-isosurface`: two surfaces that are within the same ray marching
+    step get the exact same distance, so it depends on the backend which one is
+    visible. Metal matches OptiX. (Low priority, not looked into further.)
+  - `sample06` needs `mpi4py`, and was not run.
+- **NanoVDB:** `tests/nanovdb_ingestion.cpp` passes the same 11 checks on Metal
+  and CPU, including the analytical transmittance ones, then stops with "in-place
+  edit must change the image" on both. (On a mac it needs a patched copy of
+  `GridBuilder.h`, because clang rejects `LeafNode::isActive`.)
+- **Struct layouts:** 307 sizes and offsets checked, no mismatches.
+- The merge did not change any CPU image, and OptiX still builds and works.
