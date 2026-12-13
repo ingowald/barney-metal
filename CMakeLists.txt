@@ -9,24 +9,34 @@
 # ----------- enable/disable different devices we can build
 option(BARNEY_BACKEND_CPU    "Build Embree/CPU Backend"    OFF)
 option(BARNEY_BACKEND_CUDA   "Build (native) CUDA Backend" OFF)
-option(BARNEY_BACKEND_OPTIX  "Build OptiX Backend"         ON)
+if (APPLE)
+  option(BARNEY_BACKEND_OPTIX  "Build OptiX Backend"       OFF)
+  option(BARNEY_BACKEND_METAL  "Build Metal Backend"       ON)
+else()
+  option(BARNEY_BACKEND_OPTIX  "Build OptiX Backend"       ON)
+  option(BARNEY_BACKEND_METAL  "Build Metal Backend"       OFF)
+endif()
 option(BARNEY_BACKEND_HIP    "Build HIP Backend"           OFF)
 option(BARNEY_BACKEND_HIPRT  "Build HIPRT Backend"         OFF)
+option(BARNEY_BACKEND_VULKAN "Build Vulkan Backend"        OFF)
 option(BARNEY_MPI            "Enable MPI Support"          OFF)
 # by default the CPU backend builds embree from submodules/embree
 # (statically, in its own namespace); this uses an installed embree
 # (>= 4.4) instead
 option(BARNEY_USE_SYSTEM_EMBREE "Use system embree for the CPU backend" OFF)
 
+option(BARNEY_BUILD_VULKAN_LAYOUT_TESTS "Check that slang and C++ struct layouts match (vulkan and metal)" OFF)
 option(BARNEY_BUILD_BSDF_TESTS "Build numerical packed BSDF quality tests" OFF)
 option(BARNEY_BUILD_TANGENT_TESTS "Build numerical tangent generation tests" OFF)
 option(BARNEY_BUILD_VOLUME_LIGHTING_TESTS "Build volume lighting regression tests" OFF)
 
 if (NOT (BARNEY_BACKEND_CPU OR BARNEY_BACKEND_CUDA 
-         OR BARNEY_BACKEND_OPTIX OR BARNEY_BACKEND_HIP OR BARNEY_BACKEND_HIPRT))
+         OR BARNEY_BACKEND_OPTIX OR BARNEY_BACKEND_HIP OR BARNEY_BACKEND_HIPRT
+         OR BARNEY_BACKEND_VULKAN OR BARNEY_BACKEND_METAL))
   message(FATAL_ERROR "No back-end selected, nothing will be built."
                   "Enable CMake options BARNEY_BACKEND_CPU, BARNEY_BACKEND_CUDA, "
-                  "BARNEY_BACKEND_OPTIX, BARNEY_BACKEND_HIP, BARNEY_BACKEND_HIPRT")
+                  "BARNEY_BACKEND_OPTIX, BARNEY_BACKEND_HIP, BARNEY_BACKEND_HIPRT, "
+                  "BARNEY_BACKEND_VULKAN, BARNEY_BACKEND_METAL")
 endif()
 
 # ------------------------------------------------------------------
@@ -60,10 +70,19 @@ if (CMAKE_BUILD_TYPE)
   set_property(CACHE CMAKE_BUILD_TYPE PROPERTY STRINGS "Release" "Debug" 
     "MinSizeRel" "RelWithDebInfo")
 endif()
+if (BARNEY_BACKEND_METAL)
+  if (NOT APPLE)
+    message(FATAL_ERROR "#barney: the metal backend requires macOS")
+  endif()
+  enable_language(OBJCXX)
+  set(CMAKE_OBJCXX_STANDARD 20)
+  set(CMAKE_OBJCXX_VISIBILITY_PRESET hidden)
+endif()
 include(GNUInstallDirs)
 include(CheckLanguage)
 
 if (BARNEY_BUILD_BSDF_TESTS OR BARNEY_BUILD_TANGENT_TESTS
+    OR BARNEY_BUILD_VULKAN_LAYOUT_TESTS
     OR BARNEY_BUILD_VOLUME_LIGHTING_TESTS)
   enable_testing()
 endif()
@@ -315,6 +334,8 @@ build_barney(cuda)
 build_barney(optix)
 build_barney(hip)
 build_barney(hiprt)
+build_barney(vulkan)
+build_barney(metal)
 
 # this installs the MULTI-library (ie, the 'barney' device that
 # internally switches to barney_cuda, barney_optix, etc)

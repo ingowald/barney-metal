@@ -17,6 +17,8 @@
 #cmakedefine01 BARNEY_BACKEND_CUDA
 #cmakedefine01 BARNEY_BACKEND_HIP
 #cmakedefine01 BARNEY_BACKEND_HIPRT
+#cmakedefine01 BARNEY_BACKEND_VULKAN
+#cmakedefine01 BARNEY_BACKEND_METAL
 
 // if enabled, this means we're building with MPI support
 #cmakedefine01 BARNEY_MPI
@@ -37,6 +39,8 @@
 #define BARNEY_NS_CPU       barney_cpu
 #define BARNEY_NS_HIP       barney_hip
 #define BARNEY_NS_HIPRT     barney_hiprt
+#define BARNEY_NS_VULKAN    barney_vulkan
+#define BARNEY_NS_METAL     barney_metal
 #define CREATE_DEVICE_FUNCTION_NAME createDevice_barney_@BARNEY_BACKEND_NAME@
 
 // the symbol anari/helium expects to find for the creator function

@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # "backend" variable gets set by parent dir, and is one of either
-# 'cpu', 'cuda', 'optix', 'hip' or 'hiprt'
+# 'cpu', 'cuda', 'optix', 'hip', 'hiprt', 'vulkan', or 'metal'
 
 include(${backend}.cmake)
 

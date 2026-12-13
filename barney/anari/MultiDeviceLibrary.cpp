@@ -172,6 +172,20 @@ namespace BARNEY_NS_HIP { namespace anari {
                                              const void *statusCBPtr);
   }}
 #endif
+#if BARNEY_BACKEND_VULKAN
+namespace BARNEY_NS_VULKAN { namespace anari {
+    ::anari::LibraryImpl *createAnariLibrary(void *lib,
+                                             ANARIStatusCallback defaultStatusCB,
+                                             const void *statusCBPtr);
+  }}
+#endif
+#if BARNEY_BACKEND_METAL
+namespace BARNEY_NS_METAL { namespace anari {
+    ::anari::LibraryImpl *createAnariLibrary(void *lib,
+                                             ANARIStatusCallback defaultStatusCB,
+                                             const void *statusCBPtr);
+  }}
+#endif
 #if BARNEY_BACKEND_CPU
 namespace BARNEY_NS_CPU { namespace anari {
     ::anari::LibraryImpl *createAnariLibrary(void *lib,
@@ -194,6 +208,14 @@ ANARI_DEFINE_LIBRARY_ENTRYPOINT(barney, handle, scb, scbPtr)
 # endif
 # if BARNEY_BACKEND_HIP
   if (auto lib = BARNEY_NS_HIP::anari::createAnariLibrary(handle,scb,scbPtr))
+    return (ANARILibrary)lib;
+# endif
+# if BARNEY_BACKEND_VULKAN
+  if (auto lib = BARNEY_NS_VULKAN::anari::createAnariLibrary(handle,scb,scbPtr))
+    return (ANARILibrary)lib;
+# endif
+# if BARNEY_BACKEND_METAL
+  if (auto lib = BARNEY_NS_METAL::anari::createAnariLibrary(handle,scb,scbPtr))
     return (ANARILibrary)lib;
 # endif
 # if BARNEY_BACKEND_CPU

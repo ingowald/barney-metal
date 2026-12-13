@@ -105,7 +105,7 @@ endif()
 endif()
 
 add_library(barney_rtc_cpu STATIC
-  Float16.cpp
+  ../common/Float16.cpp
   Compute.cpp
   Device.cpp
   Buffer.cpp
