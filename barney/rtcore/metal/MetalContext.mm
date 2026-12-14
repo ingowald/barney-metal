@@ -12,7 +12,6 @@
 #import <Metal/Metal.h>
 #include <map>
 #include <unordered_map>
-#include <sys/mman.h>
 
 #if !__has_feature(objc_arc)
 # error "this file has to be compiled with -fobjc-arc"

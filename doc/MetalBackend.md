@@ -8,12 +8,13 @@ Goal: run barney on Apple GPUs through Metal, with device code in
 
 | | Repository, branch | Commit |
 |---|---|---|
-| **Upstream barney** (base of this project) | https://github.com/ingowald/barney, `iw/kill-multi-rtc` | `f050ad2c` (2026-12-12) |
-| **barney-vkn** (reference for slang code) | https://github.com/vulkanite/barney-vkn, `main` | `987e7a6` (2026-12-12) |
+| **Upstream barney** (base of this project) | https://github.com/ingowald/barney, `iw/kill-multi-rtc` | `1f728a9c` (2026-12-12) |
+| **Vulkan branch** (reference for slang code) | https://github.com/ingowald/barney, `iw/vulkan` | `f86c1c6c` (2026-12-13) |
+| **barney-vkn** (what `pynari-vulkan` embeds) | https://github.com/vulkanite/barney-vkn, `main` | `0f6214d3` (2026-12-13) |
 
-Ported from upstream since then: nothing yet; the base is current.
+All three are **merged**, so `git log iw/metal..<branch>` shows what is new.
 
-barney-vkn `987e7a6` is **merged** into this repository (it is a git descendant
+The first merge was barney-vkn `987e7a6` (it is a git descendant
 of `iw/kill-multi-rtc`, so git knows the common history). That merge only took
 what is new in barney-vkn: the slang device code, `rtcore/vulkan`, and a few
 fixes. All of upstream's other backends, and upstream's `barney/anari`, were
@@ -24,15 +25,17 @@ Update this table in the same commit as any port. To see what is new:
 
 ```sh
 git fetch https://github.com/ingowald/barney iw/kill-multi-rtc
-git log --oneline f050ad2c..FETCH_HEAD
-git diff f050ad2c..FETCH_HEAD -- barney/native barney/rtcore
+git log --oneline iw/metal..FETCH_HEAD
+git diff iw/metal...FETCH_HEAD -- barney/native barney/rtcore
 ```
 
 ### Port log
 
 | Upstream commits | Ported in | Notes (skipped, or done differently) |
 |---|---|---|
-| *(none yet)* | | |
+| `iw/vulkan` `124184fb`..`f86c1c6c` | merge | `BARNEY_ANARI_LIBRARY_NAME` is taken over, but defaults to `barney` here, not `barney_vkn`: pynari refers to the backends as `barney_metal` and `barney_cpu` |
+| barney-vkn `0f6214d3` | merge | explicit `upload()`/`download()`; also done for metal and cpu |
+| `iw/kill-multi-rtc` `1f728a9c` | merge | geometry fixes; were already in here, from barney-vkn |
 
 ## Building on a mac
 
@@ -79,8 +82,8 @@ interface on top of that, and is close to `rtcore/vulkan`.
 - Acceleration structures are passed by pointer to their resource ID, so an
   `AccelHandle` is just an address as in all other backends.
 - All memory is in shared buffers, and in one residency set. Addresses are GPU
-  addresses. `copy()` finds out itself what is host and what is device memory;
-  for this it reserves the address range that Metal uses.
+  addresses. These cannot be told from host addresses, so `copy()` is for
+  device to device only; everything else has to use `upload()` or `download()`.
 - Launches are asynchronous, but in order.
 - Math mode is `relaxed`, not the default `fast`, because the latter assumes
   that there are no infinities and NaNs, and barney uses both.
