@@ -8,7 +8,7 @@ Goal: run barney on Apple GPUs through Metal, with device code in
 
 | | Repository, branch | Commit |
 |---|---|---|
-| **Upstream barney** (base of this project) | https://github.com/ingowald/barney, `iw/kill-multi-rtc` | `1f728a9c` (2026-12-12) |
+| **Upstream barney** (base of this project) | https://github.com/ingowald/barney, `iw/pynari-wheels` (until 2026-12-13: `iw/kill-multi-rtc`) | `1f728a9c` (2026-12-12) |
 | **Vulkan branch** (reference for slang code) | https://github.com/ingowald/barney, `iw/vulkan` | `f86c1c6c` (2026-12-13) |
 | **barney-vkn** (what `pynari-vulkan` embeds) | https://github.com/vulkanite/barney-vkn, `main` | `0f6214d3` (2026-12-13) |
 
@@ -24,7 +24,7 @@ kept as they are in `f050ad2c`. To follow barney-vkn, look at
 Update this table in the same commit as any port. To see what is new:
 
 ```sh
-git fetch https://github.com/ingowald/barney iw/kill-multi-rtc
+git fetch https://github.com/ingowald/barney iw/pynari-wheels
 git log --oneline iw/metal..FETCH_HEAD
 git diff iw/metal...FETCH_HEAD -- barney/native barney/rtcore
 ```
