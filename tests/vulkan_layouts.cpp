@@ -61,7 +61,7 @@ namespace BARNEY_NS {
       std::vector<uint32_t> onDevice(count);
       uint32_t *d_offsets = (uint32_t *)rtc.allocMem(count*sizeof(uint32_t));
       __rtc_launch(&rtc,_layoutCheck,1,1,d_offsets);
-      rtc.copy(onDevice.data(),d_offsets,count*sizeof(uint32_t));
+      rtc.download(onDevice.data(),d_offsets,count*sizeof(uint32_t));
       rtc.freeMem(d_offsets);
       int numErrors = 0;
       for (int i=0;i<count;i++)
