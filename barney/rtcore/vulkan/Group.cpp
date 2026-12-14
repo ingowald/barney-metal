@@ -208,7 +208,7 @@ namespace BARNEY_NS {
       TraversableWorld world;
       world.traversable = vknAccelGetAddress(accel->accel);
       world.instIDs     = (uint64_t)d_instIDs;
-      context->copy(d_world,&world,sizeof(world));
+      context->upload(d_world,&world,sizeof(world));
     }
 
   }

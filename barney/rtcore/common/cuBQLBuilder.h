@@ -113,8 +113,8 @@ namespace BARNEY_NS {
                            uint32_t numPrims)
     {
       std::vector<box3f> primBounds(numPrims);
-      device->copy(primBounds.data(),d_primBounds,
-                   numPrims*sizeof(primBounds[0]));
+      device->download(primBounds.data(),d_primBounds,
+                       numPrims*sizeof(primBounds[0]));
 
       BVH hostBVH;
       buildOnHost(hostBVH,
@@ -124,10 +124,10 @@ namespace BARNEY_NS {
       bvh = hostBVH;
       size_t numBytes = hostBVH.numNodes*sizeof(*hostBVH.nodes);
       bvh.nodes = (decltype(bvh.nodes))device->allocMem(numBytes);
-      device->copy(bvh.nodes,hostBVH.nodes,numBytes);
+      device->upload(bvh.nodes,hostBVH.nodes,numBytes);
       numBytes = hostBVH.numPrims*sizeof(*hostBVH.primIDs);
       bvh.primIDs = (decltype(bvh.primIDs))device->allocMem(numBytes);
-      device->copy(bvh.primIDs,hostBVH.primIDs,numBytes);
+      device->upload(bvh.primIDs,hostBVH.primIDs,numBytes);
 
       cuBQL::cpu::freeBVH(hostBVH);
     }

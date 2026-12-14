@@ -74,8 +74,8 @@ namespace BARNEY_NS {
       SetActiveGPU forDuration(device);
       size_t offset = samplerID*sizeof(dd);
       assert(samplerID >= 0 && samplerID < nextFree);
-      device->rtc->copy(((uint8_t*)rtc.memory)+offset,
-                        &dd,sizeof(dd));
+      device->rtc->upload(((uint8_t*)rtc.memory)+offset,
+                          &dd,sizeof(dd));
     }
     
   }

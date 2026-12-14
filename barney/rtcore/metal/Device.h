@@ -72,10 +72,20 @@ namespace BARNEY_NS {
       // basic compute stuff
       // ==================================================================
       /*! note all copies are synchronous (launches are not), so there
-          is no difference between copy() and copyAsync() */
-      void copyAsync(void *dst, const void *src, size_t numBytes);
-      void copy(void *dst, const void *src, size_t numBytes)
-      { copyAsync(dst,src,numBytes); }
+          is no difference between, eg, copy() and copyAsync().
+
+          copy is for device to device ONLY; anything that reads from or
+          writes to host memory has to use upload or download, because
+          there is no way of telling host from device addresses. */
+      void copyAsync(void *d_dst, const void *d_src, size_t numBytes);
+      void copy(void *d_dst, const void *d_src, size_t numBytes)
+      { copyAsync(d_dst,d_src,numBytes); }
+      void uploadAsync(void *d_dst, const void *h_src, size_t numBytes);
+      void upload(void *d_dst, const void *h_src, size_t numBytes)
+      { uploadAsync(d_dst,h_src,numBytes); }
+      void downloadAsync(void *h_dst, const void *d_src, size_t numBytes);
+      void download(void *h_dst, const void *d_src, size_t numBytes)
+      { downloadAsync(h_dst,d_src,numBytes); }
       void *allocHost(size_t numBytes);
       void freeHost(void *mem);
       void memsetAsync(void *mem, int value, size_t size);

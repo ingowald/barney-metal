@@ -65,6 +65,17 @@ namespace BARNEY_NS {
 
       void copy(void *dst, const void *src, size_t numBytes)
       { memcpy(dst,src,numBytes); }
+
+      /*! host to device, and device to host. Those are the same here,
+        but other backends have to know which one it is */
+      void uploadAsync(void *d_dst, const void *h_src, size_t numBytes)
+      { memcpy(d_dst,h_src,numBytes); }
+      void upload(void *d_dst, const void *h_src, size_t numBytes)
+      { memcpy(d_dst,h_src,numBytes); }
+      void downloadAsync(void *h_dst, const void *d_src, size_t numBytes)
+      { memcpy(h_dst,d_src,numBytes); }
+      void download(void *h_dst, const void *d_src, size_t numBytes)
+      { memcpy(h_dst,d_src,numBytes); }
       
       void *allocHost(size_t numBytes)
       { return numBytes?malloc(numBytes):0; }

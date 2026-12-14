@@ -39,7 +39,7 @@ namespace BARNEY_NS {
     { gt->device->context->free(d_programData); }
 
     void Geom::setDD(const void *dd)
-    { gt->device->copy(d_programData,dd,gt->sizeOfDD); }
+    { gt->device->upload(d_programData,dd,gt->sizeOfDD); }
 
     void Geom::setPrimCount(int primCount)
     {

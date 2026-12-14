@@ -51,6 +51,12 @@ namespace BARNEY_NS {
     void Device::copyAsync(void *dst, const void *src, size_t numBytes)
     { context->copy(dst,src,numBytes); }
 
+    void Device::uploadAsync(void *dst, const void *src, size_t numBytes)
+    { context->upload(dst,src,numBytes); }
+
+    void Device::downloadAsync(void *dst, const void *src, size_t numBytes)
+    { context->download(dst,src,numBytes); }
+
     void Device::memsetAsync(void *mem, int value, size_t numBytes)
     { context->memset(mem,value,numBytes); }
 

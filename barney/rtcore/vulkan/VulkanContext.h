@@ -81,15 +81,25 @@ namespace BARNEY_NS {
       };
       void *alloc(size_t numBytes, const void *initData = nullptr);
       void free(void *ptr);
-      /*! find the allocation that the given address is in; returns null
-          if this is not an address that lies in device memory */
-      const Allocation *findAllocation(const void *ptr) const;
-      /*! memcpy where either pointer can be a host or device address */
-      void copy(void *dst, const void *src, size_t numBytes);
-      void memset(void *dst, int value, size_t numBytes);
+      /*! find the allocation that contains the given range of device
+          addresses; throws if there isn't any. Note this can NOT be used
+          to find out if something is a host or a device address: vulkan
+          allows for the same address to be valid on both. NVIDIA's
+          device addresses, for example, start low, which is also where
+          the heap of a non-PIE executable is (such as many pythons) */
+      const Allocation &findAllocation(const void *d_ptr,
+                                       size_t numBytes) const;
+      /*! copy from host to device */
+      void upload(void *d_dst, const void *h_src, size_t numBytes);
+      /*! copy from device to host */
+      void download(void *h_dst, const void *d_src, size_t numBytes);
+      /*! copy from device to device */
+      void copy(void *d_dst, const void *d_src, size_t numBytes);
+      /*! set device memory */
+      void memset(void *d_dst, int value, size_t numBytes);
       /*! copies from device to host, through a staging buffer; offset
           is that of src in its allocation */
-      void readBack(uint8_t *dst, const Allocation *src,
+      void readBack(uint8_t *dst, const Allocation &src,
                     size_t offset, size_t numBytes);
 
       // ------------------------------------------------------------------

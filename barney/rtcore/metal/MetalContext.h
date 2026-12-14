@@ -90,11 +90,16 @@ namespace BARNEY_NS {
       // ------------------------------------------------------------------
       // memory
       // ------------------------------------------------------------------
+      /*! initData, if given, is a host address */
       void *alloc(size_t numBytes, const void *initData = 0);
       void  free(void *ptr);
-      /*! each of dst and src can be either a host or a device address */
-      void  copy(void *dst, const void *src, size_t numBytes);
-      void  memset(void *dst, int value, size_t numBytes);
+      /*! h_... are host addresses, d_... are device ones. There is no
+          way of telling which one a given address is, so callers have
+          to say so by using the right one of these. */
+      void  copy(void *d_dst, const void *d_src, size_t numBytes);
+      void  upload(void *d_dst, const void *h_src, size_t numBytes);
+      void  download(void *h_dst, const void *d_src, size_t numBytes);
+      void  memset(void *d_dst, int value, size_t numBytes);
 
       // ------------------------------------------------------------------
       // launches; these are asynchronous, but execute in order, and

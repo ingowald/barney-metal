@@ -354,7 +354,7 @@ namespace BARNEY_NS {
         d_pWorldBounds
           = (box3f*)rtc->allocMem(sizeof(box3f));
       box3f emptyBox;
-      rtc->copy(d_pWorldBounds,&emptyBox,sizeof(emptyBox));
+      rtc->upload(d_pWorldBounds,&emptyBox,sizeof(emptyBox));
       __rtc_launch(rtc,umeshComputeWorldBounds,
                    divRoundUp(numCells,128),128,
                    getDD(),d_pWorldBounds);
@@ -362,9 +362,9 @@ namespace BARNEY_NS {
       device->sync();
       // in case of having multiple devices this will repeately
       // download the same value; that's ok.
-      device->rtc->copy(&worldBounds,
-                        d_pWorldBounds,
-                        sizeof(worldBounds));
+      device->rtc->download(&worldBounds,
+                            d_pWorldBounds,
+                            sizeof(worldBounds));
       device->sync();
       assert(!worldBounds.empty());
     }

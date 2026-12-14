@@ -100,7 +100,7 @@ namespace BARNEY_NS {
         rtc->freeMem(pld->quadLights);
         size_t numBytes = quadLights.size()*sizeof(quadLights[0]);
         pld->quadLights = (QuadLight::DD*)rtc->allocMem(numBytes);
-        rtc->copy(pld->quadLights,quadLights.data(),numBytes);
+        rtc->upload(pld->quadLights,quadLights.data(),numBytes);
         pld->numQuadLights = (int)quadLights.size();
       // }
     }
@@ -115,7 +115,7 @@ namespace BARNEY_NS {
         rtc->freeMem(pld->dirLights);
         size_t numBytes = dirLights.size()*sizeof(dirLights[0]);
         pld->dirLights = (DirLight::DD*)rtc->allocMem(numBytes);
-        rtc->copy(pld->dirLights,dirLights.data(),numBytes);
+        rtc->upload(pld->dirLights,dirLights.data(),numBytes);
         pld->numDirLights = (int)dirLights.size();
       // }
     }
@@ -130,7 +130,7 @@ namespace BARNEY_NS {
         rtc->freeMem(pld->pointLights);
         size_t numBytes = pointLights.size()*sizeof(pointLights[0]);
         pld->pointLights = (PointLight::DD*)rtc->allocMem(numBytes);
-        rtc->copy(pld->pointLights,pointLights.data(),numBytes);
+        rtc->upload(pld->pointLights,pointLights.data(),numBytes);
         pld->numPointLights = (int)pointLights.size();
       // }
     }
@@ -143,7 +143,7 @@ namespace BARNEY_NS {
       rtc->freeMem(pld->spotLights);
       size_t numBytes = spotLights.size()*sizeof(spotLights[0]);
       pld->spotLights = (SpotLight::DD*)rtc->allocMem(numBytes);
-      rtc->copy(pld->spotLights,spotLights.data(),numBytes);
+      rtc->upload(pld->spotLights,spotLights.data(),numBytes);
       pld->numSpotLights = (int)spotLights.size();
     }
 
@@ -172,7 +172,7 @@ namespace BARNEY_NS {
       if (orientations.empty()) return;//continue;
       const size_t numBytes = orientations.size() * sizeof(float);
       pld->instanceOrientations = (float *)rtc->allocMem(numBytes);
-      rtc->copy(pld->instanceOrientations, orientations.data(), numBytes);
+      rtc->upload(pld->instanceOrientations, orientations.data(), numBytes);
       // }
     }
 
@@ -190,7 +190,7 @@ namespace BARNEY_NS {
         if (deltas.empty()) return;
         const size_t numBytes = deltas.size() * sizeof(affine3f);
         pld->motionDeltas = (affine3f *)rtc->allocMem(numBytes);
-        rtc->copy(pld->motionDeltas, deltas.data(), numBytes);
+        rtc->upload(pld->motionDeltas, deltas.data(), numBytes);
         pld->numMotionDeltas = (int)deltas.size();
       // }
     }

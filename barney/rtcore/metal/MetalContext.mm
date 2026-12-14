@@ -115,11 +115,10 @@ namespace BARNEY_NS {
         return alloc;
       }
 
-      /*! host address for given device address, or null if ptr is not a
-          device address. */
+      /*! host address for given device address; throws if that isn't in
+          any of our allocations */
       uint8_t *map(const void *ptr, size_t numBytes) const
       {
-        if (!find(ptr)) return nullptr;
         size_t offset;
         const Allocation *alloc = findOrThrow(ptr,numBytes,offset);
         return (uint8_t *)[alloc->buffer contents] + offset;
@@ -294,22 +293,6 @@ namespace BARNEY_NS {
       return singleton;
     }
 
-    /*! copy() has to be able to tell host and device addresses apart, so
-        make sure that the host never uses the range of addresses that
-        metal uses for buffers. That only takes up address space, no
-        memory. */
-    static void reserveHostAddresses(uint64_t begin, size_t numBytes)
-    {
-      void *mem = mmap((void *)begin,numBytes,PROT_NONE,
-                       MAP_PRIVATE|MAP_ANON|MAP_NORESERVE,-1,0);
-      if (mem == MAP_FAILED) return;
-      if (mem != (void *)begin) {
-        munmap(mem,numBytes);
-        std::cerr << "#barney.metal: warning - could not reserve the address"
-                  << " range that metal uses for its buffers" << std::endl;
-      }
-    }
-
     MetalContext::MetalContext()
       : impl(new Impl)
     {
@@ -333,8 +316,6 @@ namespace BARNEY_NS {
         impl->orderEvent = [impl->device newEvent];
         impl->argsBuffer
           = impl->newBuffer(Impl::ARGS_CAPACITY,MTLResourceStorageModeShared);
-        reserveHostAddresses([impl->argsBuffer gpuAddress] & ~((1ull<<36)-1),
-                             size_t(1)<<38);
 
         for (const DeviceModule *module=deviceModules;module->name;module++) {
           // modules are static data, so don't need to be copied or freed
@@ -369,14 +350,9 @@ namespace BARNEY_NS {
                                          MTLResourceStorageModeShared);
         alloc.begin    = [alloc.buffer gpuAddress];
         impl->allocations[alloc.begin] = alloc;
-        if (initData) {
-          // nobody can be using this buffer yet, so no need to sync -
-          // unless what we copy from is on the device, too
-          if (impl->find(initData))
-            copy((void *)alloc.begin,initData,numBytes);
-          else
-            memcpy([alloc.buffer contents],initData,numBytes);
-        }
+        // nobody can be using this buffer yet, so no need to sync
+        if (initData)
+          memcpy([alloc.buffer contents],initData,numBytes);
         return (void *)alloc.begin;
       }
     }
@@ -393,28 +369,45 @@ namespace BARNEY_NS {
       impl->allocations.erase(it);
     }
 
-    void MetalContext::copy(void *dst, const void *src, size_t numBytes)
+    void MetalContext::copy(void *d_dst, const void *d_src, size_t numBytes)
     {
-      if (numBytes == 0 || dst == src) return;
+      if (numBytes == 0 || d_dst == d_src) return;
       Lock lock(mutex);
       @autoreleasepool {
         // memory is shared between host and device, so there's no need
         // for staging buffers or copy kernels
         impl->sync();
-        uint8_t       *d = impl->map(dst,numBytes);
-        const uint8_t *s = impl->map(src,numBytes);
-        memmove(d ? d : (uint8_t *)dst, s ? s : (const uint8_t *)src,numBytes);
+        memmove(impl->map(d_dst,numBytes),impl->map(d_src,numBytes),numBytes);
       }
     }
 
-    void MetalContext::memset(void *dst, int value, size_t numBytes)
+    void MetalContext::upload(void *d_dst, const void *h_src, size_t numBytes)
     {
       if (numBytes == 0) return;
       Lock lock(mutex);
       @autoreleasepool {
         impl->sync();
-        uint8_t *d = impl->map(dst,numBytes);
-        ::memset(d ? d : (uint8_t *)dst,value,numBytes);
+        memcpy(impl->map(d_dst,numBytes),h_src,numBytes);
+      }
+    }
+
+    void MetalContext::download(void *h_dst, const void *d_src, size_t numBytes)
+    {
+      if (numBytes == 0) return;
+      Lock lock(mutex);
+      @autoreleasepool {
+        impl->sync();
+        memcpy(h_dst,impl->map(d_src,numBytes),numBytes);
+      }
+    }
+
+    void MetalContext::memset(void *d_dst, int value, size_t numBytes)
+    {
+      if (numBytes == 0) return;
+      Lock lock(mutex);
+      @autoreleasepool {
+        impl->sync();
+        ::memset(impl->map(d_dst,numBytes),value,numBytes);
       }
     }
 

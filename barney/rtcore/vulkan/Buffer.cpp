@@ -39,7 +39,7 @@ namespace BARNEY_NS {
                         size_t ofs)
     {
       assert(ofs + numBytes <= this->numBytes);
-      device->copy((uint8_t *)d_ptr+ofs,hostPtr,numBytes);
+      device->upload((uint8_t *)d_ptr+ofs,hostPtr,numBytes);
     }
 
   }

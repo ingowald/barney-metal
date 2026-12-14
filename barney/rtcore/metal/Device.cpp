@@ -50,8 +50,14 @@ namespace BARNEY_NS {
     std::string Device::toString() const
     { return "rtc::metal::Device("+context->deviceName+")"; }
 
-    void Device::copyAsync(void *dst, const void *src, size_t numBytes)
-    { context->copy(dst,src,numBytes); }
+    void Device::copyAsync(void *d_dst, const void *d_src, size_t numBytes)
+    { context->copy(d_dst,d_src,numBytes); }
+
+    void Device::uploadAsync(void *d_dst, const void *h_src, size_t numBytes)
+    { context->upload(d_dst,h_src,numBytes); }
+
+    void Device::downloadAsync(void *h_dst, const void *d_src, size_t numBytes)
+    { context->download(h_dst,d_src,numBytes); }
 
     void Device::memsetAsync(void *mem, int value, size_t numBytes)
     { context->memset(mem,value,numBytes); }
