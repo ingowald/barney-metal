@@ -9,10 +9,10 @@ Goal: run barney on Apple GPUs through Metal, with device code in
 | | Repository, branch | Commit |
 |---|---|---|
 | **Upstream barney** (base of this project) | https://github.com/ingowald/barney, `iw/pynari-wheels` (until 2026-12-13: `iw/kill-multi-rtc`) | `1f728a9c` (2026-12-12) |
-| **Vulkan branch** (reference for slang code) | https://github.com/ingowald/barney, `iw/vulkan` | `f86c1c6c` (2026-12-13) |
-| **barney-vkn** (what `pynari-vulkan` embeds) | https://github.com/vulkanite/barney-vkn, `main` | `0f6214d3` (2026-12-13) |
+| **barney-vkn** (what `pynari-vulkan` embeds, and where all Vulkan and shared slang work happens) | https://github.com/vulkanite/barney-vkn, `main` | `0f6214d3` (2026-12-13) |
 
-All three are **merged**, so `git log iw/metal..<branch>` shows what is new.
+Both are **merged**, so `git log iw/metal..<branch>` shows what is new. The
+`iw/vulkan` branch of barney is obsolete: do not follow it any more, use barney-vkn.
 
 The first merge was barney-vkn `987e7a6` (it is a git descendant
 of `iw/kill-multi-rtc`, so git knows the common history). That merge only took
