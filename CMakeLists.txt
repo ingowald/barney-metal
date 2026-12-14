@@ -26,6 +26,16 @@ option(BARNEY_MPI            "Enable MPI Support"          OFF)
 option(BARNEY_USE_SYSTEM_EMBREE "Use system embree for the CPU backend" OFF)
 
 option(BARNEY_BUILD_VULKAN_LAYOUT_TESTS "Check that slang and C++ struct layouts match (vulkan and metal)" OFF)
+
+# name under which apps load the (multi-backend) anari library. This is
+# also what all C++ namespaces start with (eg, barney_metal), so that an
+# app can load several differently named builds of barney at the same
+# time. Has to be a valid C identifier. NOTE iw/vulkan uses 'barney_vkn';
+# this branch has to stay with 'barney', because pynari refers to its
+# backends as barney_metal and barney_cpu
+set(BARNEY_ANARI_LIBRARY_NAME "barney" CACHE STRING
+  "Name of the installed multi-backend ANARI library")
+
 option(BARNEY_BUILD_BSDF_TESTS "Build numerical packed BSDF quality tests" OFF)
 option(BARNEY_BUILD_TANGENT_TESTS "Build numerical tangent generation tests" OFF)
 option(BARNEY_BUILD_VOLUME_LIGHTING_TESTS "Build volume lighting regression tests" OFF)
@@ -323,6 +333,12 @@ target_include_directories(anari_library_barney PRIVATE
   ${CMAKE_CURRENT_BINARY_DIR}/)
 target_link_libraries(anari_library_barney PRIVATE
   barney_config)
+# anari derives both file name and entry point from the library's name,
+# so these two always have to match
+set_target_properties(anari_library_barney PROPERTIES
+  OUTPUT_NAME anari_library_${BARNEY_ANARI_LIBRARY_NAME})
+target_compile_definitions(anari_library_barney PRIVATE
+  -DBARNEY_MULTI_LIBRARY_ENTRYPOINT_NAME=anari_library_${BARNEY_ANARI_LIBRARY_NAME}_new_library)
 
 # ==================================================================
 # now, build - and link-add to multi-dev 'barney' - all possible

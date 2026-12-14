@@ -241,13 +241,13 @@ namespace BARNEY_NS {
     }
 
     BarneyDevice::BarneyDevice(ANARILibrary l, const std::string &subType)
-      : barney::BarneyBaseDevice(l), deviceType(subType)
+      : BARNEY_LIBRARY_NAME::BarneyBaseDevice(l), deviceType(subType)
     {
       m_state = std::make_unique<BarneyGlobalState>(this_device());
     }
 
     BarneyDevice::BarneyDevice()
-      : barney::BarneyBaseDevice(default_statusFunc, nullptr)
+      : BARNEY_LIBRARY_NAME::BarneyBaseDevice(default_statusFunc, nullptr)
     {
       m_state = std::make_unique<BarneyGlobalState>(this_device());
     }
@@ -442,7 +442,7 @@ namespace BARNEY_NS {
       return list.data();
     }
     
-    extern "C" barney::BarneyBaseDevice *                               
+    extern "C" BARNEY_LIBRARY_NAME::BarneyBaseDevice *                               
     CREATE_DEVICE_FUNCTION_NAME                           
     (ANARILibrary library, const char *subType)         
     { return new BarneyDevice(library,subType); }       
