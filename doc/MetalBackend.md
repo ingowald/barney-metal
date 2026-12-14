@@ -11,7 +11,7 @@ Goal: run barney on Apple GPUs through Metal, with device code in
 | **Upstream barney** (base of this project) | https://github.com/ingowald/barney, `iw/pynari-wheels` (until 2026-12-13: `iw/kill-multi-rtc`) | `1f728a9c` (2026-12-12) |
 | **barney-vkn** (what `pynari-vulkan` embeds, and where all Vulkan and shared slang work happens) | https://github.com/vulkanite/barney-vkn, `main` | `0f6214d3` (2026-12-13) |
 
-Both are **merged**, so `git log iw/metal..<branch>` shows what is new. The
+Both are **merged**, so `git log main..<branch>` shows what is new. The
 `iw/vulkan` branch of barney is obsolete: do not follow it any more, use barney-vkn.
 
 The first merge was barney-vkn `987e7a6` (it is a git descendant
@@ -25,8 +25,8 @@ Update this table in the same commit as any port. To see what is new:
 
 ```sh
 git fetch https://github.com/ingowald/barney iw/pynari-wheels
-git log --oneline iw/metal..FETCH_HEAD
-git diff iw/metal...FETCH_HEAD -- barney/native barney/rtcore
+git log --oneline main..FETCH_HEAD
+git diff main...FETCH_HEAD -- barney/native barney/rtcore
 ```
 
 ### Port log
