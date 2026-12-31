@@ -37,13 +37,32 @@ bool hitOnInvisibleSide(float hit_t)
   return dot(cp.xyz,hitPos) + cp.w < 0.f;
 }
 
-/*! ID buffer rendering writes IDs no matter what transparency */
-void writeHitIDs(int rayID, float depth, int primID, int instID, int objID)
+/*! all programs operate on the ray with the same index as the launch,
+    and write hits directly into the hits array: unlike in the other
+    backends there is no MergedRay that programs could pass around,
+    because intersection programs cannot access the payload. So
+    whatever a MergedRay has from the ray (flags, origin, ...) comes
+    from getRay(), and the closest hit so far (tMax) from the hits */
+int getRayID() { return getLinearLaunchIndex(); }
+
+/*! programs may change this ray's rngSeed, but nothing else */
+Ray *getRay() { return getGlobals()->rays + getRayID(); }
+
+/*! distance to the closest hit found so far; or the ray's tMax if
+    there is none (yet). Same as MergedRay::tMax during trace */
+float getCurrentTMax() { return getGlobals()->hits.getDistance(getRayID()); }
+
+/*! write given hit as the current ray's closest one */
+void storeHit(MergedRay hit) { getGlobals()->hits.store(getRayID(),hit); }
+
+/*! OptixGlobals::recordHitIDs(); has to be called for every hit that
+    gets stored, to also record that hit's IDs (if this ray needs
+    them) */
+void recordHitIDs(int primID, int instID, int objID)
 {
   OptixGlobals *globals = getGlobals();
-  if (globals->hitIDs == nullptr) return;
-  HitIDs *hitIDs = globals->hitIDs + rayID;
-  if (!(depth < hitIDs->depth)) return;
+  if (globals->hitIDs == nullptr || !getRay()->writesAuxChannels()) return;
+  HitIDs *hitIDs = globals->hitIDs + getRayID();
   int *instIDToUserInstID = globals->world.instIDToUserInstID;
   hitIDs->primID = primID;
   hitIDs->instID
@@ -51,7 +70,27 @@ void writeHitIDs(int rayID, float depth, int primID, int instID, int objID)
     ? instIDToUserInstID[instID]
     : instID;
   hitIDs->objID  = objID;
-  hitIDs->depth  = depth;
+}
+
+/*! TrianglesPrograms::acceptCoverage(): whether a surface with given
+    coverage should count as hit, or get ignored. Rays that can report
+    transparency accept everything that isn't fully transparent; all
+    others decide randomly */
+bool acceptCoverage(float coverage, bool canReportTransparency,
+                    vec3f objectPosition)
+{
+  if (coverage < minOpacity)
+    return false;
+  if (coverage >= 1.f || canReportTransparency)
+    return true;
+  Ray *ray = getRay();
+  RNGSeed seed = ray->rngSeed;
+  seed.next(asuint(objectPosition.x));
+  seed.next(asuint(objectPosition.y));
+  seed.next(asuint(objectPosition.z));
+  Random rng = Random.create(seed,290374u);
+  ray->rngSeed = seed;
+  return !(rng.get() > coverage);
 }
 
 /*! how to interpolate per-vertex attributes for a given type of

@@ -19,14 +19,21 @@
 float remapImageRegionCoordinate(float lower, float upper, float screen)
 { return lower + screen * (upper - lower); }
 
+/*! generates the next 'numRays' primary rays for a frame, starting with
+    the 'firstRay'th. A frame's rays are ordered by sample first, then by
+    tile, then by pixel within that tile */
 RTC_KERNEL_ARGS(_generateRays) {
   Camera      camera;
   Renderer    renderer;
-  int         accumID;
+  /*! accumID of this frame's first sample */
+  int         firstAccumID;
   vec2i       fbSize;
-  int        *d_count;
-  SingleQueue rayQueue;
+  Ray        *raysOut;
+  PathState  *statesOut;
+  uint64_t    firstRay;
+  int         numRays;
   TileDesc   *tileDescs;
+  int         numTiles;
   uint8_t     enablePerRayDebug;
 };
 
@@ -35,19 +42,25 @@ RTC_KERNEL(_generateRays)
   RTC_KERNEL_BEGIN(_generateRays);
   const Camera   camera   = args.camera;
   const Renderer renderer = args.renderer;
-  const int      accumID  = args.accumID;
   const vec2i    fbSize   = args.fbSize;
 
-  const int tileID   = int(ci.getBlockIdx().x);
-  const int lPixelID = int(ci.getThreadIdx().x);
+  const int launchID = int(ci.getLaunchIndex().x);
+  if (launchID >= args.numRays) return;
+  const uint64_t raysPerSample = uint64_t(args.numTiles) * pixelsPerTile;
+  const uint64_t rayInFrame    = args.firstRay + uint64_t(launchID);
+  const int accumID   = args.firstAccumID + int(rayInFrame / raysPerSample);
+  const int fbPixelID = int(rayInFrame % raysPerSample);
+  const int tileID    = fbPixelID / pixelsPerTile;
+  const int lPixelID  = fbPixelID % pixelsPerTile;
   const vec2i tileOffset = args.tileDescs[tileID].lower;
   const int ix = (lPixelID % tileSize) + tileOffset.x;
   const int iy = (lPixelID / tileSize) + tileOffset.y;
 
-  Ray ray = {};
+  MergedRay ray = {};
   PathState state = {};
   state.misWeight = 0.f;
-  state.pixelID   = tileID * pixelsPerTile + lPixelID;
+  state.pixelID   = fbPixelID;
+  state.setFirstSample(accumID == 0);
   Random rand = Random.create(uint(ix+fbSize.x*accumID),
                               uint(iy+fbSize.y*accumID));
   ray.rngSeed.state = RNG_INITIAL_STATE;
@@ -122,6 +135,14 @@ RTC_KERNEL(_generateRays)
   }
 
   ray.clearHit(1e30f);
+  ray.flags = RAY_IS_STRAIGHT;
+  /* blending traces two paths, which only pays off for the first sample:
+     that way even a single sample per pixel shows clean transparency
+     (and alpha channel, which only that sample writes), while later
+     ones average out faster by tracing more samples instead */
+  ray.setFlag(RAY_CAN_REPORT_TRANSPARENCY,
+              maxTransparencySteps > 0 && state.isFirstSample());
+  ray.setFlag(RAY_WRITES_AUX_CHANNELS,accumID == 0);
   // Apply cutting plane (disabled if w < -1e28f)
   if (renderer.cutPlane.w > -1e28f) {
     const vec3f N = renderer.cutPlane.xyz;
@@ -159,9 +180,9 @@ RTC_KERNEL(_generateRays)
   state.missAlpha  = bgColor.w;
   state.throughput = vec3f(1.f);
 
-  const int pos = atomicAdd(args.d_count,1);
-  args.rayQueue.rays[pos]   = ray;
-  args.rayQueue.states[pos] = state;
-  const HitIDs noHit = { BARNEY_INF,-1,-1,-1 };
-  args.rayQueue.hitIDs[pos] = noHit;
+  /* write in reverse order, so that rays of the first sample (the only
+     ones that need any hit IDs) are always the last ones in the queue */
+  const int pos = args.numRays-1-launchID;
+  args.raysOut[pos]   = getRay(ray);
+  args.statesOut[pos] = state;
 }

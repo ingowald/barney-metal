@@ -30,10 +30,10 @@
                        MCIsoSurface_intersect<SamplerType>)
 
 box3f MCVolume_getBounds<S : ISampler>(MCVolume<S> *self, int primID)
-{ return self->volume.worldBounds; }
+{ return self->volume.clipBounds; }
 
 box3f MCIsoSurface_getBounds<S : ISampler>(MCIsoSurface<S> *self, int primID)
-{ return self->isoSurface.worldBounds; }
+{ return self->isoSurface.clipBounds; }
 
 /*! create random number generator for this ray, and this primitive */
 Random createRandom(Ray *ray, uint primID)
@@ -89,13 +89,13 @@ void MCVolume_intersect<S : ISampler>(MCVolume<S> *self)
   const vec3f obj_dir = ObjectRayDirection();
   float t0 = RayTMin();
   float t1 = RayTCurrent();
-  if (!boxTest(obj_org,obj_dir,t0,t1,self->volume.worldBounds))
+  if (!boxTest(obj_org,obj_dir,t0,t1,self->volume.clipBounds))
     return;
 
   const Volume<S>     volume = self->volume;
   const MajorantsGrid mcGrid = self->mcGrid;
   Ray         *ray  = getRay();
-  const float  tMax = ray->tMax;
+  const float  tMax = getCurrentTMax();
   Random rng = createRandom(ray,0);
 
   // compute ray in macro cell grid space
@@ -109,25 +109,30 @@ void MCVolume_intersect<S : ISampler>(MCVolume<S> *self)
       = mcGrid.majorants[mcGrid.grid.linearID(dda.cell)];
     if (majorant == 0.f) continue;
 
+    // macro cells can reach outside the clip bounds
+    const float cell_t0 = max(dda.t0,t0);
+    const float cell_t1 = min(dda.t1,t1);
+    if (cell_t0 >= cell_t1) continue;
+
     vec4f   sample;
-    range1f tRange = range1f(dda.t0,min(dda.t1,tMax));
+    range1f tRange = range1f(cell_t0,min(cell_t1,tMax));
     if (!woodcockSampleRange(sample,volume,obj_org,obj_dir,
                              tRange,majorant,rng))
       continue;
 
     const float t_hit = tRange.upper;
     const vec3f P_obj = obj_org + t_hit * obj_dir;
-    setVolumeHit(ray,
-                 transformPointFromObjectToWorldSpace(P_obj),
-                 t_hit,
-                 sample.xyz,
-                 volume.anisotropy,
-                 (volume.principledEnabled != 0)
-                 ? 1.f
-                 : volume.scatteringAlbedo,
-                 volume.collisionEmission(P_obj));
-    writeHitIDs(getLinearLaunchIndex(),t_hit,
-                int(PrimitiveIndex()),getInstanceID(),volume.userID);
+    MergedRay hit = {};
+    hit.setHit(transformPointFromObjectToWorldSpace(P_obj),vec3f(0.f),t_hit,
+               PackedBSDF.makeHGPhase(sample.xyz,
+                                      (volume.principledEnabled != 0)
+                                      ? 1.f
+                                      : volume.scatteringAlbedo,
+                                      volume.anisotropy,
+                                      volume.collisionEmission(P_obj)),
+               vec3f(0.f));
+    storeHit(hit);
+    recordHitIDs(int(PrimitiveIndex()),getInstanceID(),volume.userID);
     reportIntersection(t_hit);
     return;
   }
@@ -161,7 +166,7 @@ float gradientAlong<S : ISampler>(S sfSampler, vec3f P, vec3f delta, float fP)
 /*! find first ray segment that contains the iso-value */
 bool findIsoValue<S : ISampler>(S sfSampler, MCGrid mcGrid, float isoValue,
                                 vec3f obj_org, vec3f obj_dir,
-                                float t1, float tMax,
+                                float t0, float t1, float tMax,
                                 out float t_hit)
 {
   t_hit = tMax;
@@ -169,19 +174,22 @@ bool findIsoValue<S : ISampler>(S sfSampler, MCGrid mcGrid, float isoValue,
   for (DDA3 dda = DDA3.create((obj_org-mcGrid.gridOrigin)*rcp_spacing,
                               obj_dir*rcp_spacing,t1,mcGrid.dims);
        dda.valid;dda.next()) {
-    if (dda.t0 >= min(dda.t1,tMax)) continue;
+    // macro cells can reach outside the clip bounds
+    const float cell_t0 = max(dda.t0,t0);
+    const float cell_t1 = min(dda.t1,t1);
+    if (cell_t0 >= min(cell_t1,tMax)) continue;
     const range1f cellRange
       = mcGrid.scalarRanges[mcGrid.linearID(dda.cell)];
     if (!(isoValue >= cellRange.lower && isoValue <= cellRange.upper))
       continue;
 
     const int numSteps = 10;
-    float tt1 = dda.t0;
+    float tt1 = cell_t0;
     float ff1 = sfSampler.sample(obj_org + tt1 * obj_dir);
     for (int i=1;i<=numSteps;i++) {
       const float tt0 = tt1;
       const float ff0 = ff1;
-      tt1 = lerp_l(i/float(numSteps),dda.t0,dda.t1);
+      tt1 = lerp_l(i/float(numSteps),cell_t0,cell_t1);
       ff1 = sfSampler.sample(obj_org + tt1 * obj_dir);
       if (isNaN(ff0) || isNaN(ff1)) continue;
       if (isoValue >= min(ff0,ff1) && isoValue <= max(ff0,ff1)
@@ -198,7 +206,7 @@ void MCIsoSurface_intersect<S : ISampler>(MCIsoSurface<S> *self)
 {
   const vec3f obj_org = ObjectRayOrigin();
   const vec3f obj_dir = ObjectRayDirection();
-  const box3f bounds  = self->isoSurface.worldBounds;
+  const box3f bounds  = self->isoSurface.clipBounds;
   float t0 = RayTMin();
   float t1 = RayTCurrent();
   if (!boxTest(obj_org,obj_dir,t0,t1,bounds))
@@ -212,7 +220,7 @@ void MCIsoSurface_intersect<S : ISampler>(MCIsoSurface<S> *self)
 
   float tHit;
   if (!findIsoValue(sfSampler,mcGrid,self->isoSurface.isoValue,
-                    obj_org,obj_dir,t1,ray->tMax,tHit))
+                    obj_org,obj_dir,t0,t1,getCurrentTMax(),tHit))
     return;
 
   const vec3f osP = obj_org + tHit * obj_dir;
@@ -257,6 +265,12 @@ void MCIsoSurface_intersect<S : ISampler>(MCIsoSurface<S> *self)
 
   const float coverage = getCoverage(getMaterial(geometry),hitData,
                                      getGlobals()->world.samplers);
+  if (coverage < minOpacity)
+    return;
+  /* note isosurfaces never report transparency, even for rays that
+     could handle it: tHit is slightly _before_ the actual surface, so a
+     ray that continues from there would find (and blend) the same
+     surface again. */
   if (coverage < 1.f && rng.get() > coverage) return;
   commitHit(geometry,hitData);
 }

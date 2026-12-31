@@ -157,12 +157,53 @@ vec3f radianceFromEnv(World w, Renderer r, vec3f dir)
             sphericalTheta(d) * ONE_OVER_PI).xyz;
 }
 
+/*! for a straight-visibility ray that found a semi-transparent hit,
+    create the ray that continues behind that surface. Has to be called
+    _before_ bounce(), which overwrites the incoming ray and state */
+void makeTransparencyRay(out MergedRay transparencyRay,
+                         out PathState transparencyState,
+                         MergedRay ray,
+                         PathState state,
+                         /*! tMax that 'ray' had before it got traced */
+                         float incomingTMax)
+{
+  transparencyRay = ray;
+  transparencyRay.setFlag(RAY_IS_TRANSPARENCY_RAY,true);
+  transparencyRay.setFlag(RAY_WRITES_AUX_CHANNELS,false);
+  // straight rays never do anything but pass through surfaces, so
+  // generation is also the number of surfaces already passed through
+  transparencyRay.setFlag(RAY_CAN_REPORT_TRANSPARENCY,
+                          (state.generation + 1) < maxTransparencySteps);
+
+  vec3f N = ray.getGeometricNormal();
+  if (dot(N,ray.dir) > 0.f)
+    N = -N;
+  if (all(N == vec3f(0.f)))
+    N = -normalize(ray.dir);
+  // Some geometries (capsules) shift their hit point off the surface by
+  // up to 1e-5 (relative); have to undo that first to really get behind
+  // it.
+  const float maxShift = 2e-5f * max(1.f,reduce_max(abs(ray.P)));
+  const float shift
+    = clamp(dot(ray.P - (ray.org + ray.tMax * ray.dir),N),0.f,maxShift);
+  transparencyRay.org = ray.P - (safe_eps(1e-4f,ray.P) + shift) * N;
+  transparencyRay.clearHit(incomingTMax >= 1e29f
+                           ? incomingTMax
+                           : max(incomingTMax - ray.tMax,0.f));
+  // must not use the same random numbers as the bounce and shadow rays
+  transparencyRay.rngSeed.next(asuint(ray.tMax) ^ 0x5bd1e995u);
+
+  transparencyState = state;
+  transparencyState.throughput = state.throughput * (1.f - ray.hitOpacity);
+  transparencyState.numTransparencySteps = state.numTransparencySteps + 1;
+}
+
 void bounce(World world,
             Renderer renderer,
             inout vec3f fragment,
-            inout Ray ray,
+            inout MergedRay ray,
             inout PathState state,
-            inout Ray shadowRay,
+            inout MergedRay shadowRay,
             inout PathState shadowState,
             int generation)
 {
@@ -174,14 +215,15 @@ void bounce(World world,
     return;
   }
   if (missed) {
-    // Only primary rays ever see the background, and an explicitly
-    // specified one takes precedence over the env map.
-    if (generation == 0)
+    // Only directly visible paths (ie, primary rays, and what continues
+    // straight behind transparent surfaces) ever see the background, and
+    // only if there is no env map that is visible.
+    if (ray.isStraight())
       fragment
-        = (world.envMapLight.isValid() && world.envMapLight.visible != 0
-           && renderer.bgSpecified == 0)
-        ? radianceFromEnv(world,renderer,ray.dir)
-        : state.missColor;
+        = state.throughput
+        * ((world.envMapLight.isValid() && world.envMapLight.visible != 0)
+           ? radianceFromEnv(world,renderer,ray.dir)
+           : state.missColor);
     else
       fragment
         = state.throughput * radianceFromEnv(world,renderer,ray.dir)
@@ -206,7 +248,8 @@ void bounce(World world,
   interaction.insideMedium    = ray.isInMedium();
   const float epsilon = safe_eps(1e-4f,interaction.P);
   Random random = Random.create(ray.rngSeed,asuint(ray.tMax));
-  bool canContinue = generation < MAX_PATH_DEPTH;
+  bool canContinue
+    = generation - state.numTransparencySteps < MAX_PATH_DEPTH;
   const bool isDiffuseBudgetSpent
     = state.numDiffuseBounces >= MAX_DIFFUSE_BOUNCES;
   const bool isPhaseFunction
@@ -232,20 +275,17 @@ void bounce(World world,
         = (light.environment && canContinue)
         ? continuationPdf(e.pdf,e.diffusePdf,isDiffuseBudgetSpent)
         : 0.f;
-      // makeShadowRay()
-      shadowRay.setBSDFType(BSDF_INVALID);
-      shadowRay.setFlag(RAY_IS_SHADOW_RAY,true);
-      shadowRay.setFlag(RAY_DBG,      ray.getFlag(RAY_DBG));
-      shadowRay.setFlag(RAY_CROSSHAIR,ray.getFlag(RAY_CROSSHAIR));
-      shadowRay.org     = interaction.P + epsilon * offset;
-      shadowRay.dir     = light.direction;
-      shadowRay.tMax    = light.distance * (1.f - 2.f * epsilon);
+      makeShadowRay(shadowRay,shadowState,
+                    incoming * (e.value / (probability + competingPdf))
+                    * light.radiance,
+                    interaction.P + epsilon * offset,
+                    light.direction,
+                    light.distance * (1.f - 2.f * epsilon));
       shadowRay.rngSeed = ray.rngSeed;
       ray.rngSeed.next(asuint(ray.tMax));
-      shadowState.throughput
-        = incoming * (e.value / (probability + competingPdf)) * light.radiance;
-      shadowState.misWeight = 1.f;
-      shadowState.pixelID   = state.pixelID;
+      shadowRay.setFlag(RAY_DBG,      ray.getFlag(RAY_DBG));
+      shadowRay.setFlag(RAY_CROSSHAIR,ray.getFlag(RAY_CROSSHAIR));
+      shadowState.pixelID = state.pixelID;
     }
   }
 
@@ -269,6 +309,10 @@ void bounce(World world,
     state.numDiffuseBounces = state.numDiffuseBounces + 1;
   }
   ray.clearHit(BARNEY_INF);
+  ray.setFlag(RAY_IS_STRAIGHT,false);
+  ray.setFlag(RAY_CAN_REPORT_TRANSPARENCY,false);
+  ray.setFlag(RAY_IS_TRANSPARENCY_RAY,false);
+  ray.setFlag(RAY_WRITES_AUX_CHANNELS,false);
   ray.dir = normalize(s.dir);
   ray.org = interaction.P
     + epsilon * (volume

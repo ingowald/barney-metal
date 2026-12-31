@@ -106,6 +106,8 @@ struct TransferFunction {
 struct Volume<Sampler_t : ISampler> {
   /*! SpatialField::DD */
   box3f            worldBounds;
+  /*! worldBounds, clipped to the region of interest */
+  box3f            clipBounds;
   Sampler_t        sfSampler;
   TransferFunction xf;
   TransferFunction emissionXf;
@@ -147,6 +149,8 @@ struct IsoSurface<Sampler_t : ISampler> {
   int       numIsoValues;
   /*! SpatialField::DD */
   box3f     worldBounds;
+  /*! worldBounds, clipped to the region of interest */
+  box3f     clipBounds;
   Sampler_t sfSampler;
 };
 

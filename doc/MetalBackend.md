@@ -8,8 +8,8 @@ Goal: run barney on Apple GPUs through Metal, with device code in
 
 | | Repository, branch | Commit |
 |---|---|---|
-| **Upstream barney** (base of this project) | https://github.com/ingowald/barney, `iw/pynari-wheels` (until 2026-12-13: `iw/kill-multi-rtc`) | `1f728a9c` (2026-12-12) |
-| **barney-vkn** (what `pynari-vulkan` embeds, and where all Vulkan and shared slang work happens) | https://github.com/vulkanite/barney-vkn, `main` | `0f6214d3` (2026-12-13) |
+| **Upstream barney** (base of this project) | https://github.com/ingowald/barney, `iw/pynari-wheels` (until 2026-12-13: `iw/kill-multi-rtc`), which follows `iw/next-main` | `b6532bb4` (2026-12-30) |
+| **barney-vkn** (what `pynari-vulkan` embeds, and where all Vulkan and shared slang work happens) | https://github.com/vulkanite/barney-vkn, `main` | `f61b1959` (2026-12-30) |
 
 Both are **merged**, so `git log main..<branch>` shows what is new. The
 `iw/vulkan` branch of barney is obsolete: do not follow it any more, use barney-vkn.
@@ -36,6 +36,7 @@ git diff main...FETCH_HEAD -- barney/native barney/rtcore
 | `iw/vulkan` `124184fb`..`f86c1c6c` | merge | `BARNEY_ANARI_LIBRARY_NAME` is taken over, but defaults to `barney` here, not `barney_vkn`: pynari refers to the backends as `barney_metal` and `barney_cpu` |
 | barney-vkn `0f6214d3` | merge | explicit `upload()`/`download()`; also done for metal and cpu |
 | `iw/kill-multi-rtc` `1f728a9c` | merge | geometry fixes; were already in here, from barney-vkn |
+| `iw/next-main` `1f728a9c`..`b6532bb4`, barney-vkn `f61b1959` | merge | new ray queue, transparency, packed BSDF, ROI, env map visibility: all slang code as in barney-vkn. Nothing metal-specific was needed (`metal_layouts` checks 318 sizes and offsets); `metal.cmake` passes `BARNEY_MAX_TRANSPARENCY_STEPS` to slangc |
 
 ## Building on a mac
 

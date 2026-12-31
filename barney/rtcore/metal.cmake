@@ -44,6 +44,7 @@ function(rtc_build_device_sources libname)
     -fvk-use-c-layout
     -matrix-layout-row-major
     -ignore-capabilities
+    -DBARNEY_MAX_TRANSPARENCY_STEPS=${BARNEY_MAX_TRANSPARENCY_STEPS}
     -O2
   )
   set(metal_flags

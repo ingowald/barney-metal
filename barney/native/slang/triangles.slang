@@ -81,8 +81,6 @@ RTC_TRIANGLES_ANYHIT(Triangles)
     IgnoreHit();
     return;
   }
-  writeHitIDs(rayID,depth,primID,instID,self->geometry.userID);
-
   TriangleInterpolator interpolator;
   interpolator.triangle = self->indices[primID];
   interpolator.primID   = primID;
@@ -128,19 +126,14 @@ RTC_TRIANGLES_ANYHIT(Triangles)
               handedness * globals->world.instanceOrientations[instID]);
   }
 
-  Ray *ray = globals->rays + rayID;
+  const bool canReportTransparency = getRay()->canReportTransparency();
   const float coverage = getCoverage(material,hitData,samplers);
-  if (coverage < 1.f) {
-    RNGSeed seed = ray->rngSeed;
-    seed.next(asuint(osP.x));
-    seed.next(asuint(osP.y));
-    seed.next(asuint(osP.z));
-    Random rng = Random.create(seed,290374u);
-    ray->rngSeed = seed;
-    if (rng.get() > coverage) {
-      IgnoreHit();
-      return;
-    }
+  if (!acceptCoverage(coverage,canReportTransparency,
+                      hitData.objectPosition)) {
+    IgnoreHit();
+    return;
   }
-  setMaterialHit(material,ray,hitData,samplers);
+  storeHit(makeMaterialHit(material,hitData,samplers,
+                           canReportTransparency ? coverage : 1.f));
+  recordHitIDs(primID,instID,self->geometry.userID);
 }

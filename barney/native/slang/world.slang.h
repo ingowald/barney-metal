@@ -201,18 +201,22 @@ struct World {
 struct Renderer {
   vec4f         bgColor;
   TextureObject bgTexture;
-  uint8_t       bgSpecified;
   float         ambientRadiance;
   int           pathsPerPixel;
   vec4f         cutPlane;
   int           maxVolumeBounces;
   int           volumeMultiScatter;
-  int           _pad;
 };
 
 /*! OptixGlobals; the launch params for the traceRays() ray gen program */
 struct OptixGlobals {
+  /*! the rays to trace; programs only ever change their rngSeed */
   Ray      *rays;
+  /*! where to write each ray's closest hit to */
+  Hits      hits;
+  /*! if 0, trace continues from the hit already in hits[] */
+  int       initHits;
+  /*! IDs for each of the hits; null if no ray needs them */
   HitIDs   *hitIDs;
   int       numRays;
   /*! a rtc::AccelHandle, see trace.slang.h */

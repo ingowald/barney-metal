@@ -319,15 +319,60 @@ vec3f evalIridescence(float outsideIor,
 
 vec3f mix(vec3f a, vec3f b, float t) { return a + (b-a)*t; }
 
-/*! unpacked, full-precision parameters of the physically based BSDF */
-struct PhysicallyBased {
-  vec3f emissive;
+// ------------------------------------------------------------------
+// octahedral normals; native/common/PackedNormal.h
+// ------------------------------------------------------------------
+
+/*! MUST match PackedNormal::ZERO */
+static const uint PACKED_NORMAL_ZERO = 0x80008000u;
+
+uint quantizeSnorm16(float f)
+{
+  f = min(max(f,-1.f),1.f) * 32767.f;
+  return uint(int(f + (f >= 0.f ? .5f : -.5f))) & 0xffffu;
+}
+
+/*! a unit vector in 32 bits, or the zero vector; same as assigning to
+    a PackedNormal */
+uint packNormal(vec3f n)
+{
+  const float sum = abs(n.x)+abs(n.y)+abs(n.z);
+  // also catches NaNs
+  if (!(sum > 0.f)) return PACKED_NORMAL_ZERO;
+  float u = n.x / sum;
+  float v = n.y / sum;
+  if (n.z < 0.f) {
+    const float _u = u;
+    u = (1.f-abs( v)) * (_u >= 0.f ? 1.f : -1.f);
+    v = (1.f-abs(_u)) * ( v >= 0.f ? 1.f : -1.f);
+  }
+  return quantizeSnorm16(u) | (quantizeSnorm16(v) << 16);
+}
+
+/*! either a normalized vector, or zero */
+vec3f unpackNormal(uint bits)
+{
+  if (bits == PACKED_NORMAL_ZERO) return vec3f(0.f);
+  float x = float(int(bits << 16) >> 16) / 32767.f;
+  float y = float(int(bits)       >> 16) / 32767.f;
+  const float z = 1.f - abs(x) - abs(y);
+  const float t = max(-z,0.f);
+  x += x >= 0.f ? -t : t;
+  y += y >= 0.f ? -t : t;
+  return normalize(vec3f(x,y,z));
+}
+
+/*! parameters of the glTF-style material model, as (possibly textured)
+    material parameters have them; PhysicallyBased then only stores what
+    evaluating the BSDF requires. Same as PhysicallyBasedParameters */
+struct PhysicallyBasedParameters {
   vec3f baseColor;
   vec3f normal;
   float metallic;
   float roughness;
   float transmission;
   float ior;
+  vec3f emissive;
   float occlusion;
   float specular;
   vec3f specularColor;
@@ -360,17 +405,46 @@ struct PhysicallyBased {
     return baseColor * t * computeVolumeTransmission();
   }
 
-  vec3f computeDielectricF0(float eta)
+  /*! same from either side of the surface, ie, for eta and 1/eta */
+  vec3f computeDielectricF0()
   {
-    const float iorF0 = pow2((1.f - eta) / (1.f + eta));
+    const float iorF0 = pow2((1.f - ior) / (1.f + ior));
     return min(iorF0 * specularColor,vec3f(1.f)) * specular;
   }
 
-  vec3f computeF0(float eta)
-  { return mix(computeDielectricF0(eta),baseColor,metallic); }
+  vec3f computeF0()
+  { return mix(computeDielectricF0(),baseColor,metallic); }
 
-  vec3f computeF90()
-  { return mix(vec3f(ior == 1.f ? 0.f : specular),vec3f(1.f),metallic); }
+  float computeF90()
+  {
+    const float dielectric = ior == 1.f ? 0.f : specular;
+    return dielectric + (1.f - dielectric) * metallic;
+  }
+
+  vec3f computeDiffuseColor()
+  {
+    return baseColor * (1.f - metallic) * (1.f - transmission) * occlusion;
+  }
+};
+
+/*! what evaluating the physically based BSDF operates on; same as
+    PhysicallyBasedShadingState */
+struct PhysicallyBased {
+  vec3f diffuseColor;
+  vec3f F0;
+  float F90;
+  float roughness;
+  vec3f normal;
+  vec3f transmissionFilter;
+  float ior;
+  float clearcoat;
+  float clearcoatRoughness;
+  vec3f clearcoatNormal;
+  vec3f sheenColor;
+  float sheenRoughness;
+  float iridescence;
+  float iridescenceIor;
+  float iridescenceThickness;
 
   vec3f evalFresnelWithIridescence(vec3f F0, vec3f F90, float cosTheta)
   {
@@ -406,11 +480,8 @@ struct PhysicallyBased {
     if (!(VdotH > 0.f) || (!reflection && !(LdotH < 0.f)))
       return EvalRes.zero();
 
-    const vec3f F0  = computeF0(eta);
-    const vec3f F90 = computeF90();
-    const vec3f Fv  = evalFresnelWithIridescence(F0,F90,NdotV);
-    const vec3f transmissionFilter = computeTransmissionFilter();
-    vec3f Fh = evalFresnelWithIridescence(F0,F90,VdotH);
+    const vec3f Fv  = evalFresnelWithIridescence(F0,vec3f(F90),NdotV);
+    vec3f Fh = evalFresnelWithIridescence(F0,vec3f(F90),VdotH);
     const vec3f Ltrans = refractVector(-V,H,eta);
     const bool tir
       = luminance(transmissionFilter) > 0.f && dot(Ltrans,Ltrans) == 0.f;
@@ -426,10 +497,7 @@ struct PhysicallyBased {
       + max(luminance(max(1.f - Fv,vec3f(0.f)) * transmissionFilter),0.f);
     // keep in sync with scatter()
     const float diffSelW
-      = max(luminance(max(1.f - Fv,vec3f(0.f)) * baseColor
-                      * (1.f - metallic)
-                      * (1.f - transmission)
-                      * occlusion),0.f)
+      = max(luminance(max(1.f - Fv,vec3f(0.f)) * diffuseColor),0.f)
       + max(luminance(sheenColor),0.f);
     const float baseSel = specSelW + diffSelW;
 
@@ -451,10 +519,8 @@ struct PhysicallyBased {
         result.diffusePdf = pDiff * NdotL * ONE_OVER_PI;
         result.pdf = result.diffusePdf
           + pSpec * reflectGivenSpec * D * G1 / (4.f * nv);
-        const vec3f Fdiff = evalFresnelWithIridescence(F0,F90,nv);
-        const vec3f diffuseColor = mix(baseColor,vec3f(0.f),metallic);
+        const vec3f Fdiff = evalFresnelWithIridescence(F0,vec3f(F90),nv);
         result.value = (1.f - Fdiff) * ONE_OVER_PI * diffuseColor
-          * occlusion * (1.f - transmission)
           + Fh * D * G2 / (4.f * nv * nl);
 
         if (sheenColor.x > 0.f || sheenColor.y > 0.f || sheenColor.z > 0.f) {
@@ -606,16 +672,13 @@ struct PhysicallyBased {
     }
     const float NdotV = Vlocal.z;
 
-    const vec3f F0  = computeF0(eta);
-    const vec3f F90 = computeF90();
-    const vec3f Fv  = evalFresnelWithIridescence(F0,F90,NdotV);
-    const vec3f transmissionFilter = computeTransmissionFilter();
+    const vec3f Fv  = evalFresnelWithIridescence(F0,vec3f(F90),NdotV);
     const bool  hasTransmission = luminance(transmissionFilter) > 0.f;
 
     const float specSelW = max(luminance(Fv),0.f)
       + max(luminance(max(1.f - Fv,vec3f(0.f)) * transmissionFilter),0.f);
     const vec3f diffuseEnergy = max(1.f - Fv,vec3f(0.f))
-      * baseColor * (1.f - metallic) * (1.f - transmission) * occlusion;
+      * diffuseColor;
     // keep in sync with evaluate()
     const float sheenSelW = max(luminance(sheenColor),0.f);
     const float diffSelW = max(luminance(diffuseEnergy),0.f) + sheenSelW;
@@ -701,9 +764,11 @@ struct PhysicallyBased {
 // ##################################################################
 
 /*! what we store in the ray. MUST match PackedBSDF::Data in
-    native/packedBSDF/PackedBSDF.h, which is a union of all BSDF types */
+    native/packedBSDF/PackedBSDF.h, which is a union of all BSDF types;
+    and Hits::load/store() depend on the exact word offsets of each
+    part of PhysicallyBased */
 struct PackedBSDFData {
-  uint words[19];
+  uint words[16];
 };
 
 struct PackedBSDF {
@@ -758,75 +823,75 @@ struct PackedBSDF {
     return bsdf;
   }
 
-  /*! same memory layout as native::packedBSDF::PhysicallyBased */
-  static PackedBSDF makePhysicallyBased(PhysicallyBased p)
+  /*! same memory layout as native::packedBSDF::PhysicallyBased, and
+      same as its constructor */
+  static PackedBSDF makePhysicallyBased(PhysicallyBasedParameters params)
   {
+    // F0 and F90 have to match the ior that evaluation will use; in
+    // particular, regarding whether that is exactly 1.
+    params.ior = f16tof32(f32tof16(params.ior));
+    const vec3f diffuseColor       = params.computeDiffuseColor();
+    const vec3f F0                 = params.computeF0();
+    const float F90                = params.computeF90();
+    const vec3f transmissionFilter = params.computeTransmissionFilter();
     PackedBSDF bsdf = {};
     bsdf.type = BSDF_PhysicallyBased;
-    bsdf.setVec3f(0,p.emissive);
-    bsdf.data.words[ 3] = packHalf2(p.baseColor.x,p.baseColor.y);
-    bsdf.data.words[ 4] = packHalf2(p.baseColor.z,p.normal.x);
-    bsdf.data.words[ 5] = packHalf2(p.normal.y,p.normal.z);
-    bsdf.data.words[ 6] = packHalf2(p.metallic,p.roughness);
-    bsdf.data.words[ 7] = packHalf2(p.transmission,p.ior);
-    bsdf.data.words[ 8] = packHalf2(p.occlusion,p.specular);
-    bsdf.data.words[ 9] = packHalf2(p.specularColor.x,p.specularColor.y);
-    bsdf.data.words[10] = packHalf2(p.specularColor.z,p.clearcoat);
-    bsdf.data.words[11] = packHalf2(p.clearcoatRoughness,p.clearcoatNormal.x);
-    bsdf.data.words[12] = packHalf2(p.clearcoatNormal.y,p.clearcoatNormal.z);
-    bsdf.data.words[13] = packHalf2(p.thickness,p.attenuationDistance);
-    bsdf.data.words[14] = packHalf2(p.attenuationColor.x,p.attenuationColor.y);
-    bsdf.data.words[15] = packHalf2(p.attenuationColor.z,p.sheenColor.x);
-    bsdf.data.words[16] = packHalf2(p.sheenColor.y,p.sheenColor.z);
-    bsdf.data.words[17] = packHalf2(p.sheenRoughness,p.iridescence);
-    bsdf.data.words[18] = packHalf2(p.iridescenceIor,p.iridescenceThickness);
+    // base part
+    bsdf.data.words[ 0] = packHalf2(diffuseColor.x,diffuseColor.y);
+    bsdf.data.words[ 1] = packHalf2(diffuseColor.z,F0.x);
+    bsdf.data.words[ 2] = packHalf2(F0.y,F0.z);
+    bsdf.data.words[ 3] = packHalf2(F90,params.roughness);
+    // HIT_HAS_MAPPED_NORMAL
+    bsdf.data.words[ 4] = packNormal(params.normal);
+    // HIT_HAS_TRANSMISSION
+    bsdf.data.words[ 5] = packHalf2(transmissionFilter.x,transmissionFilter.y);
+    bsdf.data.words[ 6] = packHalf2(transmissionFilter.z,params.ior);
+    // HIT_HAS_CLEARCOAT
+    bsdf.data.words[ 7] = packHalf2(params.clearcoat,params.clearcoatRoughness);
+    bsdf.data.words[ 8] = packNormal(params.clearcoatNormal);
+    // HIT_HAS_SHEEN
+    bsdf.data.words[ 9] = packHalf2(params.sheenColor.x,params.sheenColor.y);
+    bsdf.data.words[10] = packHalf2(params.sheenColor.z,params.sheenRoughness);
+    // HIT_HAS_IRIDESCENCE
+    bsdf.data.words[11] = packHalf2(params.iridescence,params.iridescenceIor);
+    bsdf.data.words[12] = packHalf2(params.iridescenceThickness,0.f);
+    // HIT_HAS_EMISSION
+    bsdf.setVec3f(13,params.emissive);
     return bsdf;
   }
 
   PhysicallyBased getPhysicallyBased()
   {
     PhysicallyBased p;
-    p.emissive             = getVec3f(0);
-    p.baseColor            = vec3f(unpackHalfLo(data.words[3]),
-                                   unpackHalfHi(data.words[3]),
-                                   unpackHalfLo(data.words[4]));
-    // Half packing changes length; GGX and its sampling frame require
-    // unit normals, especially when the specular lobe is very narrow.
-    p.normal               = normalize(vec3f(unpackHalfHi(data.words[4]),
-                                             unpackHalfLo(data.words[5]),
-                                             unpackHalfHi(data.words[5])));
-    p.metallic             = unpackHalfLo(data.words[6]);
-    p.roughness            = unpackHalfHi(data.words[6]);
-    p.transmission         = unpackHalfLo(data.words[7]);
-    p.ior                  = unpackHalfHi(data.words[7]);
-    p.occlusion            = unpackHalfLo(data.words[8]);
-    p.specular             = unpackHalfHi(data.words[8]);
-    p.specularColor        = vec3f(unpackHalfLo(data.words[9]),
+    p.diffuseColor         = vec3f(unpackHalfLo(data.words[0]),
+                                   unpackHalfHi(data.words[0]),
+                                   unpackHalfLo(data.words[1]));
+    p.F0                   = vec3f(unpackHalfHi(data.words[1]),
+                                   unpackHalfLo(data.words[2]),
+                                   unpackHalfHi(data.words[2]));
+    p.F90                  = unpackHalfLo(data.words[3]);
+    p.roughness            = unpackHalfHi(data.words[3]);
+    p.normal               = unpackNormal(data.words[4]);
+    p.transmissionFilter   = vec3f(unpackHalfLo(data.words[5]),
+                                   unpackHalfHi(data.words[5]),
+                                   unpackHalfLo(data.words[6]));
+    p.ior                  = unpackHalfHi(data.words[6]);
+    p.clearcoat            = unpackHalfLo(data.words[7]);
+    p.clearcoatRoughness   = unpackHalfHi(data.words[7]);
+    p.clearcoatNormal      = unpackNormal(data.words[8]);
+    p.sheenColor           = vec3f(unpackHalfLo(data.words[9]),
                                    unpackHalfHi(data.words[9]),
                                    unpackHalfLo(data.words[10]));
-    p.clearcoat            = unpackHalfHi(data.words[10]);
-    p.clearcoatRoughness   = unpackHalfLo(data.words[11]);
-    p.clearcoatNormal      = normalize(vec3f(unpackHalfHi(data.words[11]),
-                                             unpackHalfLo(data.words[12]),
-                                             unpackHalfHi(data.words[12])));
-    p.thickness            = unpackHalfLo(data.words[13]);
-    p.attenuationDistance  = unpackHalfHi(data.words[13]);
-    p.attenuationColor     = vec3f(unpackHalfLo(data.words[14]),
-                                   unpackHalfHi(data.words[14]),
-                                   unpackHalfLo(data.words[15]));
-    p.sheenColor           = vec3f(unpackHalfHi(data.words[15]),
-                                   unpackHalfLo(data.words[16]),
-                                   unpackHalfHi(data.words[16]));
-    p.sheenRoughness       = unpackHalfLo(data.words[17]);
-    p.iridescence          = unpackHalfHi(data.words[17]);
-    p.iridescenceIor       = unpackHalfLo(data.words[18]);
-    p.iridescenceThickness = unpackHalfHi(data.words[18]);
+    p.sheenRoughness       = unpackHalfHi(data.words[10]);
+    p.iridescence          = unpackHalfLo(data.words[11]);
+    p.iridescenceIor       = unpackHalfHi(data.words[11]);
+    p.iridescenceThickness = unpackHalfLo(data.words[12]);
     return p;
   }
 
   vec3f getEmission()
   {
-    if (type == BSDF_PhysicallyBased) return getVec3f(0);
+    if (type == BSDF_PhysicallyBased) return getVec3f(13);
     if (type == BSDF_HGPhase)         return getVec3f(4);
     return vec3f(0.f);
   }

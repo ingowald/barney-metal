@@ -89,6 +89,7 @@ function(rtc_build_device_sources libname)
     -fvk-use-entrypoint-name
     -matrix-layout-row-major
     -ignore-capabilities
+    -DBARNEY_MAX_TRANSPARENCY_STEPS=${BARNEY_MAX_TRANSPARENCY_STEPS}
     -O2
   )
   include(${CMAKE_CURRENT_SOURCE_DIR}/slang/sources.cmake)
