@@ -39,9 +39,16 @@ hand. This document is the guide for doing that.
 
 | | |
 |---|---|
-| Upstream branch | `iw/pynari-wheels` of https://github.com/ingowald/barney (until 2026-12-13: `iw/kill-multi-rtc`, which it was created from at `1f728a9c`) |
-| **Last upstream commit that is ported** | `1f728a9c` ("geometry: fix several bugs in spheres, ..."); it is also merged |
-| Later commits, checked, nothing to port | `3da01e7e` (CUDA-only BVH build; `rtcore/vulkan/Group.cpp` already skips empty geometries) |
+| Upstream branch | `iw/pynari-wheels` of https://github.com/ingowald/barney (until 2026-12-13: `iw/kill-multi-rtc`, which it was created from at `1f728a9c`). Work there happens on `iw/next-main` first, and `iw/pynari-wheels` follows it |
+| **Last upstream commit that is ported** | `b6532bb4` ("anari: let only the HDRI light's 'visible' decide ...", `iw/next-main`); it is also merged |
+
+### Port log
+
+| Upstream commits | Notes (skipped, or done differently) |
+|---|---|
+| up to `1f728a9c` | see git history |
+| `1f728a9c`..`39eda32b` | Ray queue split into `Ray` plus a variable-stride `Hits` array, fixed-size queue with weights, transparency blending for the first sample, packed PBR BSDF, packed normals, ROI `clipBounds`. Intersection programs cannot reach the payload in slang, so the trace programs write hits directly into `OptixGlobals::hits` for ray `getRayID()`, and read the current closest distance from there (`getCurrentTMax()`). Not ported: 4-wide BVH and triangle-only kernels (CUDA only), and MPI global trace (`TwoStage`, `All2all`, `Galaxy`); host-to-device `copy`s in those were changed to `upload`/`download` |
+| `b6532bb4` | as upstream; `Renderer::DD` lost `bgSpecified` (and slang's `_pad` with it) |
 
 All work on this backend happens in this repository. It used to be developed on
 the `iw/vulkan` branch of upstream; that is obsolete, and everything on it is in
@@ -114,7 +121,7 @@ Compare to `git submodule status submodules/vulkanite` if in doubt.
 the table above that touch files with device code. Run it before merging.
 
 ```sh
-SYNC=1f728a9c      # from the table above
+SYNC=b6532bb4      # from the table above
 git remote add upstream https://github.com/ingowald/barney   # once
 git fetch upstream
 git log --oneline $SYNC..upstream/iw/pynari-wheels
@@ -203,9 +210,9 @@ LD_LIBRARY_PATH=<barney build dir>:$LD_LIBRARY_PATH \
 images. OptiX and CUDA denoise, vulkan does not, and that can hide real
 differences: to compare the images, run the commands again with
 `-spp 256 --no-denoise`. All 21 tests of the `default` group are then within
-0.2% of OptiX in mean color. The gold images of scenes with environment maps
-show that map in the background, and the one of `vmd-ribo` has transparent
-surfaces; the current images do not, on any backend.
+0.2% of OptiX in mean color. As of `b6532bb4`, vulkan is within 0.1% of CUDA in
+mean color on all 22 tests of the `default` group, without changing any
+options.
 
 ### 4. Update the sync commit
 

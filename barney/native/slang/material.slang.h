@@ -375,7 +375,7 @@ PackedBSDF createBSDF(DeviceMaterial *material,
       ? vec4f(0.f)
       : evalParameter(&material->params[i],hitData,samplers);
 
-  PhysicallyBased bsdf;
+  PhysicallyBasedParameters bsdf;
   bsdf.baseColor = value[PBR_baseColor].xyz;
 
   // map both lobes independently around the interpolated shading frame
@@ -444,12 +444,18 @@ float getCoverage(DeviceMaterial *material,
 }
 
 /*! evaluate the material, and store the hit in the given ray */
-void setMaterialHit(DeviceMaterial *material,
-                    Ray *ray,
-                    HitAttributes hitData,
-                    Sampler *samplers)
+/*! DeviceMaterial::setHit(): a hit on this material, with given
+    opacity; anything other than 1 is only allowed for rays that have
+    canReportTransparency set */
+MergedRay makeMaterialHit(DeviceMaterial *material,
+                          HitAttributes hitData,
+                          Sampler *samplers,
+                          float opacity)
 {
-  setHit(ray,hitData.worldPosition,hitData.worldShadingNormal,hitData.t,
-         createBSDF(material,hitData,samplers),
-         hitData.worldGeometricNormal);
+  MergedRay hit = {};
+  hit.setHit(hitData.worldPosition,hitData.worldShadingNormal,hitData.t,
+             createBSDF(material,hitData,samplers),
+             hitData.worldGeometricNormal);
+  hit.hitOpacity = opacity;
+  return hit;
 }

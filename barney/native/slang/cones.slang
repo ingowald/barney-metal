@@ -101,7 +101,7 @@ void Cones_doIntersect(Cones *self)
   float t, lerp_t;
   vec3f N;
   if (!intersectCone(ObjectRayOrigin(),ObjectRayDirection(),
-                     RayTMin(),getRay()->tMax,
+                     RayTMin(),getCurrentTMax(),
                      self->vertices[idx.x],self->vertices[idx.y],
                      self->radii[idx.x],self->radii[idx.y],
                      t,N,lerp_t))

@@ -137,6 +137,10 @@ namespace BARNEY_NS {
         return;
       if (!volume->sf->mcGrid || !volume->sf->mcGrid->built())
         return;
+      if (majorantsGrid->mcGrid != volume->sf->mcGrid)
+        // field re-committed since the last build: the next group build
+        // creates new majorants
+        return;
       majorantsGrid->computeMajorants(volume);
       refreshDeviceData();
     }
@@ -161,10 +165,11 @@ namespace BARNEY_NS {
     template<typename SFSampler>
     void MCVolumeAccel<SFSampler>::build(bool full_rebuild) 
     {
-      if (!majorantsGrid) {
-        auto mcGrid = volume->sf->getMCs();
+      auto mcGrid = volume->sf->getMCs();
+      if (!majorantsGrid || majorantsGrid->mcGrid != mcGrid)
+        // first build, or the field was re-committed and has new macro
+        // cells: majorants must refer to those, not the cached ones
         majorantsGrid = std::make_shared<MajorantsGrid>(mcGrid);
-      }
       majorantsGrid->computeMajorants(volume);
       sfSampler->build();
     
@@ -331,7 +336,7 @@ namespace BARNEY_NS {
                                               const int32_t primID)
     {
       const DD &self = *(DD*)geomData;
-      bounds = self.volume.sfCommon.worldBounds;
+      bounds = self.volume.sfCommon.clipBounds;
     }
   
     template<typename SFSampler>
@@ -342,7 +347,7 @@ namespace BARNEY_NS {
                                                   const int32_t primID)
     {
       const DD &self = *(DD*)geomData;
-      bounds = self.isoSurface.sfCommon.worldBounds;
+      bounds = self.isoSurface.sfCommon.clipBounds;
     }
   
     template<typename SFSampler>
@@ -354,7 +359,7 @@ namespace BARNEY_NS {
       const DD &self = *(typename MCIsoSurfaceAccel<SFSampler>::DD*)pd;
       const World::DD &world = OptixGlobals::get(ti).world;
       // ray in world space
-      Ray &ray = *(Ray*)ti.getPRD();
+      MergedRay &ray = *(MergedRay*)ti.getPRD();
 #ifdef NDEBUG
       const bool dbg = false;
 #else
@@ -362,7 +367,8 @@ namespace BARNEY_NS {
 #endif
     
       box3f bounds = self.isoSurface.sfCommon.worldBounds;
-      range1f tRange = { ti.getRayTmin(), ti.getRayTmax() };
+      const box3f clipBounds = self.isoSurface.sfCommon.clipBounds;
+      range1f clipRange = { ti.getRayTmin(), ti.getRayTmax() };
     
       // ray in object space
       vec3f obj_org = ti.getObjectRayOrigin();
@@ -384,7 +390,7 @@ namespace BARNEY_NS {
       objRay.org = obj_org;
       objRay.dir = obj_dir;
 
-      if (!boxTest(objRay,tRange,bounds))
+      if (!boxTest(objRay,clipRange,clipBounds))
         return;
 
       // ------------------------------------------------------------------
@@ -404,10 +410,15 @@ namespace BARNEY_NS {
                                   ti.getPrimitiveIndex()));
     
       float tHit = ray.tMax;
-      dda3(dda_org,dda_dir,tRange.upper,
+      dda3(dda_org,dda_dir,clipRange.upper,
            vec3ui(self.mcGrid.dims),
            [&](const vec3i &cellIdx, float t0, float t1) -> bool
            {
+             // macro cells can reach outside the clip bounds
+             t0 = max(t0,clipRange.lower);
+             t1 = min(t1,clipRange.upper);
+             if (t0 >= t1) return true;
+             
              float _t0 = t0;
              float _t1 = t1;
              range1f tRange = range1f {t0,min(t1,ray.tMax)};
@@ -566,6 +577,12 @@ namespace BARNEY_NS {
       
       const float coverage
         = material.coverage(hitData,world.samplers,dbg);
+      if (coverage < minOpacity)
+        return;
+      /* note isosurfaces never report transparency, even for rays that
+         could handle it: tHit is slightly _before_ the actual surface,
+         so a ray that continues from there would find (and blend) the
+         same surface again. */
       if (coverage < 1.f) {
         if (rng() > coverage) {
           return;
@@ -577,21 +594,8 @@ namespace BARNEY_NS {
 
       // Write hit IDs for AOV channels
       const OptixGlobals &globals = OptixGlobals::get(ti);
-      if (globals.hitIDs) {
-        const int rayID
-          = ti.getLaunchIndex().x
-          + ti.getLaunchDims().x
-          * ti.getLaunchIndex().y;
-        if (tHit < globals.hitIDs[rayID].depth) {
-          globals.hitIDs[rayID].primID = primID;
-          globals.hitIDs[rayID].instID
-            = globals.world.instIDToUserInstID
-            ? globals.world.instIDToUserInstID[instID]
-            : instID;
-          globals.hitIDs[rayID].objID  = self.isoSurface.userID;
-          globals.hitIDs[rayID].depth  = tHit;
-        }
-      }
+      OptixGlobals::recordHitIDs(globals,ray,ti,
+                                 primID,instID,self.isoSurface.userID);
     }
   
     template<typename SFSampler>
@@ -603,15 +607,15 @@ namespace BARNEY_NS {
       const DD &self = *(typename MCVolumeAccel<SFSampler>::DD*)pd;
       const World::DD &world = OptixGlobals::get(ti).world;
       // ray in world space
-      Ray &ray = *(Ray*)ti.getPRD();
+      MergedRay &ray = *(MergedRay*)ti.getPRD();
 #ifdef NDEBUG
       enum { dbg = false };
 #else
       const bool dbg = ray.dbg();
 #endif
     
-      box3f bounds = self.volume.sfCommon.worldBounds;
-      range1f tRange = { ti.getRayTmin(), ti.getRayTmax() };
+      const box3f clipBounds = self.volume.sfCommon.clipBounds;
+      range1f clipRange = { ti.getRayTmin(), ti.getRayTmax() };
     
       // ray in object space
       vec3f obj_org = ti.getObjectRayOrigin();
@@ -621,7 +625,7 @@ namespace BARNEY_NS {
       objRay.org = obj_org;
       objRay.dir = obj_dir;
 
-      if (!boxTest(objRay,tRange,bounds))
+      if (!boxTest(objRay,clipRange,clipBounds))
         return;
     
       // ------------------------------------------------------------------
@@ -638,13 +642,18 @@ namespace BARNEY_NS {
 
       Random rng(ray.rngSeed,hash(ti.getRTCInstanceIndex(),
                                   ti.getGeometryIndex(),0));
-      dda3(dda_org,dda_dir,tRange.upper,
+      dda3(dda_org,dda_dir,clipRange.upper,
            vec3ui(self.mcGrid.dims),
            [&](const vec3i &cellIdx, float t0, float t1) -> bool
            {
              const float majorant = self.mcGrid.majorant(cellIdx);
                 
              if (majorant == 0.f) return true;
+
+             // macro cells can reach outside the clip bounds
+             t0 = max(t0,clipRange.lower);
+             t1 = min(t1,clipRange.upper);
+             if (t0 >= t1) return true;
                 
              vec4f   sample = 0.f;
              range1f tRange = {t0,min(t1,ray.tMax)};
@@ -716,21 +725,9 @@ namespace BARNEY_NS {
 
              // Write hit IDs for AOV channels on first non-transparent voxel
              const OptixGlobals &globals = OptixGlobals::get(ti);
-             if (globals.hitIDs) {
-               const int rayID
-                 = ti.getLaunchIndex().x
-                 + ti.getLaunchDims().x
-                 * ti.getLaunchIndex().y;
-               if (tRange.upper < globals.hitIDs[rayID].depth) {
-                 globals.hitIDs[rayID].primID = ti.getPrimitiveIndex();
-                 globals.hitIDs[rayID].instID
-                   = globals.world.instIDToUserInstID
-                   ? globals.world.instIDToUserInstID[ti.getInstanceID()]
-                   : ti.getInstanceID();
-                 globals.hitIDs[rayID].objID  = self.volume.userID;
-                 globals.hitIDs[rayID].depth  = tRange.upper;
-               }
-             }
+             OptixGlobals::recordHitIDs(globals,ray,ti,
+                                        ti.getPrimitiveIndex(),ti.getInstanceID(),
+                                        self.volume.userID);
 
              ti.reportIntersection(tRange.upper, 0);
              return false;

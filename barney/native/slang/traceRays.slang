@@ -25,13 +25,21 @@ void traceRays(uniform uint64_t unused)
   if (rayID >= lp->numRays)
     return;
 
-  Ray *ray = lp->rays + rayID;
-  const vec3f org = ray->org;
-  vec3f dir = ray->dir;
+  /* programs write hits directly into lp->hits, so start with the hit
+     they will compare against: either none, or the closest one found
+     in a previous trace */
+  const Ray ray = lp->rays[rayID];
+  if (lp->initHits != 0) {
+    lp->hits.setMiss(rayID,ray.tMax);
+    if (lp->hitIDs != nullptr && ray.writesAuxChannels())
+      lp->hitIDs[rayID] = HitIDs.none();
+  }
+  const vec3f org = ray.org;
+  vec3f dir = ray.dir;
   if (dir.x == 0.f) dir.x = 1e-6f;
   if (dir.y == 0.f) dir.y = 1e-6f;
   if (dir.z == 0.f) dir.z = 1e-6f;
-  const float tMax = min(ray->tMax,MAX_RAY_LENGTH);
+  const float tMax = min(lp->hits.getDistance(rayID),MAX_RAY_LENGTH);
   // any of those are fine in optix or embree, but not in vulkan
   if (lp->accel == 0 || !(tMax >= 0.f)
       || !isFinite(dot(org,org)) || !isFinite(dot(dir,dir)))

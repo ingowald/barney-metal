@@ -20,6 +20,8 @@
 struct BlockStructured {
   /*! SpatialField::DD */
   box3f     worldBounds;
+  /*! worldBounds, clipped to the region of interest */
+  box3f     clipBounds;
   float    *scalars;
   /*! per-block data */
   vec3i    *origins;

@@ -45,17 +45,14 @@ struct SegmentInterpolator : IInterpolator {
 DeviceMaterial *getMaterial(Geometry *geometry)
 { return getGlobals()->world.materials + geometry->materialID; }
 
-Ray *getRay()
-{ return getGlobals()->rays + getLinearLaunchIndex(); }
-
 /*! report given hit, and store it in the ray. MUST only be called with
     hits that are known to be accepted, ie, that are within the current
     ray interval, on the visible side of the cut plane, etc. */
-void commitHit(Geometry *geometry, HitAttributes hitData)
+void commitHit(Geometry *geometry, HitAttributes hitData,
+               float opacity = 1.f)
 {
-  setMaterialHit(getMaterial(geometry),getRay(),hitData,
-                 getGlobals()->world.samplers);
-  writeHitIDs(getLinearLaunchIndex(),hitData.t,
-              hitData.primID,hitData.instID,geometry->userID);
+  storeHit(makeMaterialHit(getMaterial(geometry),hitData,
+                           getGlobals()->world.samplers,opacity));
+  recordHitIDs(hitData.primID,hitData.instID,geometry->userID);
   reportIntersection(hitData.t);
 }

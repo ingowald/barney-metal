@@ -105,6 +105,33 @@ box3f Capsules_getBounds(Capsules *self, int primID)
                           self->vertices[indices.y]);
 }
 
+/*! whether given point is inside the rounded cone; this is the sign of
+    quilez' signed distance function for that shape */
+bool insideRoundedCone(vec4f a, vec4f b, vec3f p)
+{
+  const vec3f ba = b.xyz - a.xyz;
+  const vec3f pa = p - a.xyz;
+  const float rr = a.w - b.w;
+  const float l2 = dot(ba,ba);
+  if (l2 <= rr*rr)
+    // one end's sphere contains the other
+    return min(dot(pa,pa) - a.w*a.w,
+               dot(pa-ba,pa-ba) - b.w*b.w) < 0.f;
+  const float a2 = l2 - rr*rr;
+  const float y  = dot(pa,ba);
+  const float z  = y - l2;
+  const vec3f x  = pa*l2 - ba*y;
+  const float x2 = dot(x,x);
+  const float y2 = y*y*l2;
+  const float z2 = z*z*l2;
+  const float k  = (rr < 0.f ? -1.f : 1.f)*rr*rr*x2;
+  if ((z < 0.f ? -1.f : 1.f)*a2*z2 > k)
+    return sqrt(x2+z2) < b.w*l2;
+  if ((y < 0.f ? -1.f : 1.f)*a2*y2 < k)
+    return sqrt(x2+y2) < a.w*l2;
+  return sqrt(x2*a2/l2) + y*rr < a.w*l2;
+}
+
 /*! will use the move-your-origin trick to improve numerical robustness
     and call quielez intersector.
 
@@ -117,7 +144,7 @@ void Capsules_doIntersect(Capsules *self)
   const int   primID = int(PrimitiveIndex());
   const vec2i idx    = self->indices[primID];
   Ray        *ray    = getRay();
-  const float tMax   = ray->tMax;
+  const float tMax   = getCurrentTMax();
 
   // get the end points and radii
   const vec4f v0 = self->vertices[idx.x];
@@ -125,6 +152,13 @@ void Capsules_doIntersect(Capsules *self)
 
   vec3f ray_org = ObjectRayOrigin();
   const vec3f ray_dir = ObjectRayDirection();
+  /* same as for spheres: a capsule is a _single_ transparent layer, so
+     a ray that continues behind a transparent surface must not find
+     anything (in particular, the end caps' spheres) in a capsule that
+     it already went into */
+  if (ray->getFlag(RAY_IS_TRANSPARENCY_RAY)
+      && insideRoundedCone(v0,v1,ray_org))
+    return;
 
   // set up move-your-origin trick: compute bbox, perform ray-box
   // test, and use the box enter distance as move-your-origin
@@ -190,7 +224,10 @@ void Capsules_doIntersect(Capsules *self)
 
   const float coverage = getCoverage(getMaterial(&self->geometry),hitData,
                                      getGlobals()->world.samplers);
-  if (coverage < 1.f) {
+  if (coverage < minOpacity)
+    return;
+  const bool canReportTransparency = ray->canReportTransparency();
+  if (coverage < 1.f && !canReportTransparency) {
     RNGSeed seed = ray->rngSeed;
     Random rng = Random.create(seed,hash(uint(getRTCInstanceIndex()),
                                          GeometryIndex(),
@@ -198,7 +235,8 @@ void Capsules_doIntersect(Capsules *self)
     ray->rngSeed = seed;
     if (rng.get() > coverage) return;
   }
-  commitHit(&self->geometry,hitData);
+  commitHit(&self->geometry,hitData,
+            canReportTransparency ? coverage : 1.f);
 }
 
 RTC_EXPORT_BOUNDS(Capsules,Capsules,Capsules_getBounds)

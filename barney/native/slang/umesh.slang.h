@@ -32,6 +32,8 @@ static const int VTK_POLYHEDRON = 42;
 struct UMesh {
   /*! SpatialField::DD */
   box3f    worldBounds;
+  /*! worldBounds, clipped to the region of interest */
+  box3f    clipBounds;
   vec3f   *vertices;
   float   *scalars;
   int     *indices;

@@ -32,6 +32,16 @@ void Spheres_doIntersect(Spheres *self)
   const vec3f center = self->origins[primID];
   const float radius = getRadius(self,primID);
 
+  /* a sphere is a _single_ transparent layer: if its front gets
+     rejected we never look at its back side, either. So a ray that
+     continues behind a transparent surface must not find the back side
+     of any sphere it already went into, or that sphere would get
+     blended twice */
+  const vec3f old_org = ObjectRayOrigin();
+  if (getRay()->getFlag(RAY_IS_TRANSPARENCY_RAY)
+      && dot(old_org-center,old_org-center) < radius*radius)
+    return;
+
   // with "move the origin" trick; see Ray Tracing Gems 2
   const vec3f dir    = ObjectRayDirection();
   const float t_move = max(0.f,length(center-ObjectRayOrigin())-3.f*radius);
@@ -91,7 +101,10 @@ void Spheres_doIntersect(Spheres *self)
 
   const float coverage = getCoverage(getMaterial(&self->geometry),hitData,
                                      getGlobals()->world.samplers);
-  if (coverage < 1.f) {
+  if (coverage < minOpacity)
+    return;
+  const bool canReportTransparency = getRay()->canReportTransparency();
+  if (coverage < 1.f && !canReportTransparency) {
     Ray *ray = getRay();
     const uint2 r = pcg(uint2(instID,primID));
     // (this mixes into the current seed, it doesn't replace that)
@@ -101,7 +114,8 @@ void Spheres_doIntersect(Spheres *self)
     LCG4 rng = LCG4.create(uint(seed.state),uint(seed.state>>32));
     if (rng.get() > coverage) return;
   }
-  commitHit(&self->geometry,hitData);
+  commitHit(&self->geometry,hitData,
+            canReportTransparency ? coverage : 1.f);
 }
 
 RTC_EXPORT_BOUNDS(Spheres,Spheres,Spheres_getBounds)

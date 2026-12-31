@@ -137,6 +137,8 @@ pnanovdb_map_handle_t getMap(pnanovdb_buf_t buf)
 struct NanoVDBData {
   /*! SpatialField::DD */
   box3f worldBounds;
+  /*! worldBounds, clipped to the region of interest */
+  box3f clipBounds;
   vec3f voxelSize;
   vec3i gridSize;
   vec3i indexLower;
