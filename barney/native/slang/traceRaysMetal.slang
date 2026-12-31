@@ -40,18 +40,27 @@ void callIntersect(HitGroupRecord record)
 [numthreads(64,1,1)]
 void traceRays(uint3 threadID : SV_DispatchThreadID)
 {
+  rtcEnableInfAndNan();
   OptixGlobals *lp = getGlobals();
   const uint rayID = threadID.x;
   if (rayID >= uint(lp->numRays))
     return;
 
-  Ray *ray = lp->rays + rayID;
-  const vec3f org = ray->org;
-  vec3f dir = ray->dir;
+  /* same as in traceRays.slang: programs write hits directly into
+     lp->hits, so start with the hit they will compare against: either
+     none, or the closest one found in a previous trace */
+  const Ray ray = lp->rays[rayID];
+  if (lp->initHits != 0) {
+    lp->hits.setMiss(int(rayID),ray.tMax);
+    if (lp->hitIDs != nullptr && ray.writesAuxChannels())
+      lp->hitIDs[rayID] = HitIDs.none();
+  }
+  const vec3f org = ray.org;
+  vec3f dir = ray.dir;
   if (dir.x == 0.f) dir.x = 1e-6f;
   if (dir.y == 0.f) dir.y = 1e-6f;
   if (dir.z == 0.f) dir.z = 1e-6f;
-  const float tMax = min(ray->tMax,MAX_RAY_LENGTH);
+  const float tMax = min(lp->hits.getDistance(int(rayID)),MAX_RAY_LENGTH);
   if (lp->accel == 0 || !(tMax >= 0.f)
       || !isFinite(dot(org,org)) || !isFinite(dot(dir,dir)))
     return;

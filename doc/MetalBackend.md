@@ -36,7 +36,7 @@ git diff main...FETCH_HEAD -- barney/native barney/rtcore
 | `iw/vulkan` `124184fb`..`f86c1c6c` | merge | `BARNEY_ANARI_LIBRARY_NAME` is taken over, but defaults to `barney` here, not `barney_vkn`: pynari refers to the backends as `barney_metal` and `barney_cpu` |
 | barney-vkn `0f6214d3` | merge | explicit `upload()`/`download()`; also done for metal and cpu |
 | `iw/kill-multi-rtc` `1f728a9c` | merge | geometry fixes; were already in here, from barney-vkn |
-| `iw/next-main` `1f728a9c`..`b6532bb4`, barney-vkn `f61b1959` | merge | new ray queue, transparency, packed BSDF, ROI, env map visibility: all slang code as in barney-vkn. Nothing metal-specific was needed (`metal_layouts` checks 318 sizes and offsets); `metal.cmake` passes `BARNEY_MAX_TRANSPARENCY_STEPS` to slangc |
+| `iw/next-main` `1f728a9c`..`b6532bb4`, barney-vkn `f61b1959` | merge | new ray queue, transparency, packed BSDF, ROI, env map visibility: all slang code as in barney-vkn. `traceRaysMetal.slang` has to do what the new `traceRays.slang` does: reset the hits if `initHits` is set, and take tMax from the hits rather than the ray, because programs now write hits directly into them (without this, all images were garbage). `metal.cmake` passes `BARNEY_MAX_TRANSPARENCY_STEPS` to slangc. `metal_layouts` checks 318 sizes and offsets |
 
 ## Building on a mac
 
